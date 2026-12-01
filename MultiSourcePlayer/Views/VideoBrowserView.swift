@@ -1,18 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // MultiSourcePlayer — free and open-source iOS aggregator player framework.
 // Copyright (C) 2026 MultiSourcePlayer contributors.
-// This program is free software: you can redistribute it and/or modify
-// it under the terms of the GNU General Public License as published by
-// the Free Software Foundation, either version 3 of the License, or
-// (at your option) any later version.
 
 import SwiftUI
 
-// MARK: - Video browser (grid + detail)
+// MARK: - Video browser (wall + detail)
 //
-// Two sources in one view: the built-in public-domain library
-// (always available) on top, then videos from installed plugins.
-// Genre chips and the sort menu apply to both sections.
+// Two sources in one page: the built-in public-domain library (always
+// available) in a wide rail on top, then videos from installed plugins
+// as an adaptive poster wall. Genre chips and the sort menu apply to both.
 
 struct VideoBrowserView: View {
     @EnvironmentObject private var pluginManager: PluginManager
@@ -24,8 +20,6 @@ struct VideoBrowserView: View {
     @State private var selectedCategory = "all"
     @State private var selectedGenre = "全部"
     @State private var sortOrder: HomeSortOrder = .newest
-
-    private let columns = [GridItem(.flexible()), GridItem(.flexible())]
 
     private var filteredLibrary: [MediaItem] {
         sortItems(filterByGenre(PublicDomainLibrary.videos))
@@ -68,59 +62,32 @@ struct VideoBrowserView: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(spacing: 20) {
-                    publicDomainSection
+            ScrollView(showsIndicators: false) {
+                VStack(alignment: .leading, spacing: DSLayout.sectionSpacing) {
+                    publicDomainRail
 
                     if !categories.isEmpty {
                         categoryPicker
                     }
 
-                    VStack(spacing: 12) {
-                        HStack {
-                            SectionHeaderView(title: "插件视频")
-                            Spacer()
-                            Menu {
-                                ForEach(HomeSortOrder.allCases, id: \.self) { order in
-                                    Button(order.displayName) { sortOrder = order }
-                                }
-                            } label: {
-                                Label(sortOrder.displayName, systemImage: "arrow.up.arrow.down")
-                                    .font(.subheadline)
-                            }
-                            .padding(.trailing)
+                    pluginWall
+                }
+                .padding(.vertical, 10)
+                .padding(.bottom, 20)
+            }
+            .background { ScreenBackdrop() }
+            .navigationTitle("视频")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        ForEach(HomeSortOrder.allCases, id: \.self) { order in
+                            Button(order.displayName) { sortOrder = order }
                         }
-                        GenreChipRowView(genres: PublicDomainLibrary.genres, selected: $selectedGenre)
-                        if listing.isLoading && listing.items.isEmpty {
-                            SkeletonPosterGridView(count: 4)
-                        } else if filteredPluginItems.isEmpty {
-                            EmptyStateView(
-                                icon: "play.rectangle.on.rectangle",
-                                title: "还没有视频",
-                                message: "安装一个提供视频的插件后，这里会出现内容。公有领域片库的影片在上方。"
-                            )
-                        } else {
-                            LazyVGrid(columns: columns, spacing: 16) {
-                                ForEach(filteredPluginItems) { item in
-                                    Button { selected = item } label: {
-                                        PosterCardView(
-                                            item: item,
-                                            width: 170,
-                                            height: 230,
-                                            progress: mediaStore.progressFraction(for: item.id)
-                                        )
-                                    }
-                                    .buttonStyle(.plain)
-                                }
-                            }
-                            .padding(.horizontal)
-                        }
+                    } label: {
+                        Image(systemName: "arrow.up.arrow.down")
                     }
                 }
-                .padding(.vertical)
-            }
-            .navigationTitle("视频")
-            .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { Task { await load() } } label: {
                         Image(systemName: "arrow.clockwise")
@@ -134,29 +101,63 @@ struct VideoBrowserView: View {
         }
     }
 
-    private var publicDomainSection: some View {
-        VStack(spacing: 12) {
+    private var publicDomainRail: some View {
+        VStack(alignment: .leading, spacing: DSLayout.headerSpacing) {
             SectionHeaderView(title: "公有领域片库")
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 16) {
+                HStack(spacing: DSLayout.cardSpacing) {
                     ForEach(filteredLibrary) { item in
                         Button { selected = item } label: {
-                            PosterCardView(
+                            LandscapeTileView(
                                 item: item,
-                                width: 140,
-                                height: 200,
+                                caption: durationText(for: item),
                                 progress: mediaStore.progressFraction(for: item.id)
                             )
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(LiftButtonStyle())
                     }
                 }
-                .padding(.horizontal)
+                .padding(.horizontal, DSLayout.gutter)
             }
             if filteredLibrary.isEmpty {
                 Text("这个类型下没有公有领域影片。")
-                    .font(.subheadline)
+                    .font(.system(size: 13))
                     .foregroundStyle(.secondary)
+                    .padding(.horizontal, DSLayout.gutter)
+            }
+            GenreChipRowView(genres: PublicDomainLibrary.genres, selected: $selectedGenre)
+        }
+    }
+
+    private var pluginWall: some View {
+        VStack(alignment: .leading, spacing: DSLayout.headerSpacing) {
+            Text("插件视频")
+                .font(.system(size: 21, weight: .semibold))
+                .padding(.horizontal, DSLayout.gutter)
+
+            if listing.isLoading && listing.items.isEmpty {
+                SkeletonPosterGridView(count: 6)
+            } else if filteredPluginItems.isEmpty {
+                EmptyStateView(
+                    icon: "square.grid.2x2",
+                    title: "还没有视频",
+                    message: "安装一个提供视频的插件后，这里会出现内容。公有领域片库的影片在上方。"
+                )
+            } else {
+                LazyVGrid(columns: DSLayout.posterColumns, spacing: DSLayout.gridRowSpacing) {
+                    ForEach(filteredPluginItems) { item in
+                        Button { selected = item } label: {
+                            PosterCardView(
+                                item: item,
+                                width: 110,
+                                height: 156,
+                                progress: mediaStore.progressFraction(for: item.id)
+                            )
+                        }
+                        .buttonStyle(LiftButtonStyle())
+                    }
+                }
+                .padding(.horizontal, DSLayout.gutter)
             }
         }
     }
@@ -169,22 +170,39 @@ struct VideoBrowserView: View {
                     categoryChip(id: category.id, name: category.name)
                 }
             }
-            .padding(.horizontal)
+            .padding(.horizontal, DSLayout.gutter)
         }
     }
 
     private func categoryChip(id: String, name: String) -> some View {
-        Button {
+        let isOn = selectedCategory == id
+        return Button {
             selectedCategory = id
             Task { await listing.load(kind: .video, category: id) }
         } label: {
             Text(name)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 6)
-                .background(selectedCategory == id ? Color.accentColor : Color.gray.opacity(0.2))
-                .foregroundStyle(selectedCategory == id ? .white : .primary)
-                .clipShape(Capsule())
+                .font(.system(size: 13, weight: isOn ? .semibold : .regular))
+                .foregroundStyle(isOn ? Palette.onAccent : .primary)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .background {
+                    if isOn {
+                        Capsule().fill(Palette.accent)
+                    } else {
+                        Capsule()
+                            .fill(.ultraThinMaterial)
+                            .overlay(Capsule().strokeBorder(Palette.hairline, lineWidth: 0.6))
+                    }
+                }
         }
+        .buttonStyle(LiftButtonStyle(scale: 0.94))
+    }
+
+    private func durationText(for item: MediaItem) -> String {
+        if let duration = PublicDomainLibrary.duration(for: item.id) {
+            return "\(Int(duration / 60)) 分钟"
+        }
+        return item.kind.displayName
     }
 
     private func load() async {
@@ -200,6 +218,9 @@ struct VideoBrowserView: View {
 
 // MARK: - Video detail
 
+/// 映匣-style detail page: full-bleed key art under the toolbar, poster
+/// and meta beside the title, one prominent play action, and the episode
+/// list as a wall of glass cells.
 struct VideoDetailView: View {
     var item: MediaItem
 
@@ -218,90 +239,38 @@ struct VideoDetailView: View {
         )
     }
 
+    private var resumeFraction: Double? {
+        mediaStore.progressFraction(for: item.id)
+    }
+
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                CoverImage(url: item.coverURL, width: 360, height: 200)
-                    .frame(maxWidth: .infinity)
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
-                    .shadow(color: .black.opacity(0.15), radius: 8, x: 0, y: 4)
-                    .padding(.horizontal)
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(item.title).font(.title2).bold()
-                    if let author = item.author {
-                        Text(author).foregroundStyle(.secondary)
-                    }
+        ScrollView(showsIndicators: false) {
+            VStack(alignment: .leading, spacing: 18) {
+                hero
+
+                VStack(alignment: .leading, spacing: 16) {
+                    titleBlock
+                    actionRow
                     if let description = item.description {
-                        Text(description).font(.body)
+                        Text(description)
+                            .font(.system(size: 14))
+                            .foregroundStyle(.primary.opacity(0.78))
+                            .fixedSize(horizontal: false, vertical: true)
                     }
-                    HStack(spacing: 6) {
-                        ForEach(item.tags, id: \.self) { tag in
-                            Text(tag)
-                                .font(.caption)
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 4)
-                                .background(Color.secondary.opacity(0.15), in: Capsule())
-                        }
+                    tagsRow
+                    ratingRow
+                    if let errorMessage {
+                        Text(errorMessage)
+                            .font(.system(size: 13))
+                            .foregroundStyle(.red)
                     }
-                    HStack {
-                        StarRatingView(rating: ratingBinding)
-                        Text("我的评分")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    HStack(spacing: 12) {
-                        Button(mediaStore.isFavorite(item) ? "已收藏" : "收藏") {
-                            mediaStore.toggleFavorite(item)
-                        }
-                        .buttonStyle(.bordered)
-                        Button(mediaStore.isInWatchlist(item) ? "已在片单" : "加入片单") {
-                            mediaStore.toggleWatchlist(item)
-                        }
-                        .buttonStyle(.bordered)
-                        if let firstURL = episodes.first?.playURL {
-                            ShareLink(item: firstURL) {
-                                Label("分享", systemImage: "square.and.arrow.up")
-                            }
-                            .buttonStyle(.bordered)
-                        }
-                        if let progress = mediaStore.progress(for: item.id),
-                           progress.position > 0 {
-                            Text("上次看到 \(Int(progress.position)) 秒")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
+                    episodeSection
                 }
-                .padding(.horizontal)
-
-                if let errorMessage {
-                    Text(errorMessage).foregroundStyle(.red).padding(.horizontal)
-                }
-
-                if !episodes.isEmpty {
-                    Text("选集").font(.headline).padding(.horizontal)
-                    ForEach(episodes) { episode in
-                        HStack {
-                            Button {
-                                playingOfflineURL = nil
-                                playing = episode
-                                mediaStore.recordView(item)
-                            } label: {
-                                HStack {
-                                    Text("第 \(episode.index + 1) 集")
-                                    Text(episode.title).foregroundStyle(.secondary)
-                                    Spacer()
-                                    Image(systemName: "play.circle")
-                                }
-                            }
-                            .buttonStyle(.plain)
-                            downloadButton(for: episode)
-                        }
-                        .padding(.horizontal)
-                    }
-                }
+                .padding(.horizontal, DSLayout.gutter)
+                .padding(.bottom, 28)
             }
         }
+        .background { ScreenBackdrop() }
         .navigationTitle(item.title)
         .navigationBarTitleDisplayMode(.inline)
         .task { await loadEpisodes() }
@@ -339,6 +308,205 @@ struct VideoDetailView: View {
         }
     }
 
+    // MARK: - Pieces
+
+    private var hero: some View {
+        GeometryReader { geo in
+            ZStack(alignment: .bottom) {
+                PosterArtworkView(item: item, width: geo.size.width, height: 280)
+                    .blur(radius: 1)
+                    .overlay(Color.black.opacity(0.12))
+                LinearGradient(
+                    colors: [.black.opacity(0.5), .clear, Palette.canvas],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+            }
+            .frame(width: geo.size.width, height: 280)
+            .clipped()
+        }
+        .frame(height: 280)
+    }
+
+    private var titleBlock: some View {
+        HStack(alignment: .top, spacing: 14) {
+            PosterArtworkView(item: item, width: 96, height: 138)
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .strokeBorder(Palette.hairline, lineWidth: 0.6)
+                }
+                .shadow(color: .black.opacity(0.35), radius: 12, x: 0, y: 6)
+
+            VStack(alignment: .leading, spacing: 5) {
+                Text(item.title)
+                    .font(.system(size: 22, weight: .semibold))
+                    .lineLimit(3)
+                    .minimumScaleFactor(0.8)
+                if let author = item.author {
+                    Text(author)
+                        .font(.system(size: 13))
+                        .foregroundStyle(.primary.opacity(0.6))
+                }
+                Text(metaText)
+                    .font(.system(size: 12, weight: .medium, design: .rounded))
+                    .foregroundStyle(.primary.opacity(0.56))
+                if !episodes.isEmpty {
+                    Text("共 \(episodes.count) 个可播放条目")
+                        .font(.system(size: 12, design: .rounded))
+                        .foregroundStyle(.primary.opacity(0.56))
+                }
+                Spacer(minLength: 0)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private var actionRow: some View {
+        HStack(spacing: 10) {
+            Button {
+                playFirst()
+            } label: {
+                HStack(spacing: 7) {
+                    Image(systemName: "play.fill")
+                    Text(primaryActionTitle)
+                }
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(Palette.onAccent)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 12)
+                .background(Palette.accent, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            }
+            .buttonStyle(LiftButtonStyle())
+
+            iconAction(
+                mediaStore.isFavorite(item) ? "heart.fill" : "heart",
+                active: mediaStore.isFavorite(item)
+            ) { mediaStore.toggleFavorite(item) }
+
+            iconAction(
+                mediaStore.isInWatchlist(item) ? "bookmark.fill" : "bookmark",
+                active: mediaStore.isInWatchlist(item)
+            ) { mediaStore.toggleWatchlist(item) }
+
+            if let firstURL = episodes.first?.playURL {
+                ShareLink(item: firstURL) {
+                    Image(systemName: "square.and.arrow.up")
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundStyle(.primary)
+                        .frame(width: 44, height: 44)
+                        .background {
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .fill(.ultraThinMaterial)
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                        .strokeBorder(Palette.hairline, lineWidth: 0.6)
+                                )
+                        }
+                }
+                .buttonStyle(LiftButtonStyle())
+            }
+        }
+    }
+
+    private func iconAction(_ icon: String, active: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: icon)
+                .font(.system(size: 15, weight: .medium))
+                .foregroundStyle(active ? Palette.rose : .primary)
+                .frame(width: 44, height: 44)
+                .background {
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .fill(.ultraThinMaterial)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .strokeBorder(Palette.hairline, lineWidth: 0.6)
+                        )
+                }
+        }
+        .buttonStyle(LiftButtonStyle())
+    }
+
+    private var tagsRow: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(item.tags, id: \.self) { tag in
+                    Text(tag)
+                        .font(.system(size: 12, weight: .medium))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background {
+                            Capsule()
+                                .fill(.ultraThinMaterial)
+                                .overlay(Capsule().strokeBorder(Palette.hairline, lineWidth: 0.6))
+                        }
+                }
+            }
+        }
+    }
+
+    private var ratingRow: some View {
+        HStack(spacing: 10) {
+            StarRatingView(rating: ratingBinding)
+            Text("我的评分")
+                .font(.system(size: 12, design: .rounded))
+                .foregroundStyle(.primary.opacity(0.56))
+            if let progress = mediaStore.progress(for: item.id), progress.position > 0 {
+                Spacer(minLength: 8)
+                Text("上次看到 \(Int(progress.position / 60)) 分")
+                    .font(.system(size: 12, design: .rounded))
+                    .foregroundStyle(.primary.opacity(0.56))
+            }
+        }
+    }
+
+    private var episodeSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if !episodes.isEmpty {
+                Text("选集")
+                    .font(.system(size: 17, weight: .semibold))
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 10)], spacing: 10) {
+                    ForEach(episodes) { episode in
+                        episodeCell(episode)
+                    }
+                }
+            }
+        }
+    }
+
+    private func episodeCell(_ episode: Episode) -> some View {
+        HStack(spacing: 8) {
+            Button {
+                play(episode)
+            } label: {
+                HStack(spacing: 6) {
+                    Text(episodeTitle(episode))
+                        .font(.system(size: 13, weight: .medium))
+                        .lineLimit(1)
+                    Spacer(minLength: 4)
+                    Image(systemName: "play.fill")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.leading, 12)
+                .padding(.vertical, 11)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            downloadButton(for: episode)
+                .padding(.trailing, 10)
+        }
+        .background {
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(.ultraThinMaterial)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .strokeBorder(Palette.hairline, lineWidth: 0.6)
+                )
+        }
+    }
+
     /// Download / offline-play button for one episode.
     @ViewBuilder
     private func downloadButton(for episode: Episode) -> some View {
@@ -348,18 +516,17 @@ struct VideoDetailView: View {
                 playing = episode
                 mediaStore.recordView(item)
             } label: {
-                Label("离线", systemImage: "arrow.down.circle.fill")
-                    .font(.subheadline)
-                    .foregroundStyle(.green)
+                Image(systemName: "arrow.down.circle.fill")
+                    .font(.system(size: 16))
+                    .foregroundStyle(Palette.teal)
             }
             .buttonStyle(.plain)
         } else if downloadManager.activeDownloads.contains(episode.id) {
-            HStack(spacing: 4) {
-                ProgressView()
-                    .controlSize(.small)
+            HStack(spacing: 3) {
+                ProgressView().controlSize(.mini)
                 if let fraction = downloadManager.progress[episode.id] {
                     Text("\(Int(fraction * 100))%")
-                        .font(.caption)
+                        .font(.system(size: 10, design: .rounded))
                         .foregroundStyle(.secondary)
                         .monospacedDigit()
                 }
@@ -369,11 +536,51 @@ struct VideoDetailView: View {
                 downloadManager.download(episode: episode, title: "\(item.title) · \(episode.title)")
             } label: {
                 Image(systemName: "arrow.down.circle")
-                    .font(.title3)
+                    .font(.system(size: 16))
+                    .foregroundStyle(.secondary)
             }
             .buttonStyle(.plain)
             .disabled(episode.playURL == nil)
         }
+    }
+
+    // MARK: - Behaviour
+
+    private var primaryActionTitle: String {
+        if resumeFraction != nil { return "继续播放" }
+        return episodes.count > 1 ? "播放第 1 集" : "播放"
+    }
+
+    private var metaText: String {
+        var parts: [String] = []
+        if let year = item.updatedAt.map({ Calendar.current.component(.year, from: $0) }) {
+            parts.append(String(year))
+        }
+        if let count = item.episodeCount { parts.append("\(count) 集") }
+        if let count = item.chapterCount { parts.append("\(count) 话") }
+        if let rating = item.rating { parts.append(String(format: "★ %.1f", rating)) }
+        return parts.joined(separator: " · ")
+    }
+
+    private func episodeTitle(_ episode: Episode) -> String {
+        if episodes.count <= 1 { return episode.title }
+        return "第 \(episode.index + 1) 集"
+    }
+
+    private func playFirst() {
+        if let progress = mediaStore.progress(for: item.id),
+           let episodeId = progress.episodeId,
+           let resume = episodes.first(where: { $0.id == episodeId }) {
+            play(resume)
+            return
+        }
+        if let first = episodes.first { play(first) }
+    }
+
+    private func play(_ episode: Episode) {
+        playingOfflineURL = nil
+        playing = episode
+        mediaStore.recordView(item)
     }
 
     /// Switch playback to another source's episode for the same title,

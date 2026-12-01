@@ -93,7 +93,10 @@ struct NovelLibraryView: View {
                     .onDelete(perform: deleteBooks)
                 }
             }
+            .scrollContentBackground(.hidden)
             .navigationTitle("小说")
+            .navigationBarTitleDisplayMode(.inline)
+            .background { ScreenBackdrop() }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu("导入") {

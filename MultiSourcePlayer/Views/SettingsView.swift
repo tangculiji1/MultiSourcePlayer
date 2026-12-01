@@ -9,6 +9,10 @@
 import SwiftUI
 
 // MARK: - Settings
+//
+// Rows of glass panels rather than a system List, so the page keeps
+// 映匣's canvas and hairlines: each group is a titled panel with a
+// trailing control per row.
 
 struct SettingsView: View {
     @EnvironmentObject private var mediaStore: MediaStore
@@ -20,123 +24,23 @@ struct SettingsView: View {
     @State private var showingClearCacheConfirm = false
     @State private var showingClearHistoryConfirm = false
     @State private var showingLicense = false
+    @State private var showingSources = false
 
     var body: some View {
         NavigationStack {
-            List {
-                Section("存储") {
-                    HStack {
-                        Text("漫画缓存")
-                        Spacer()
-                        Text(ByteCountFormatter.string(fromByteCount: cacheManager.diskUsageBytes, countStyle: .file))
-                            .foregroundStyle(.secondary)
-                    }
-                    Button("清除缓存") { showingClearCacheConfirm = true }
-                    Button("清除观看历史", role: .destructive) { showingClearHistoryConfirm = true }
+            ScrollView(showsIndicators: false) {
+                VStack(spacing: 16) {
+                    playbackGroup
+                    danmakuGroup
+                    qualityGroup
+                    storageGroup
+                    sourcesGroup
+                    aboutGroup
                 }
-
-                Section("播放设置") {
-                    Picker("倍速", selection: $settings.preferences.speed) {
-                        ForEach([0.5, 0.75, 1.0, 1.25, 1.5, 2.0], id: \.self) { rate in
-                            Text("\(rate, specifier: "%g")x").tag(rate)
-                        }
-                    }
-                    Picker("画面比例", selection: $settings.preferences.aspectMode) {
-                        ForEach(AspectMode.allCases, id: \.self) { mode in
-                            Text(mode.displayName).tag(mode)
-                        }
-                    }
-                    Toggle("自动播放下一集", isOn: $settings.preferences.autoPlayNext)
-                    Picker("睡眠定时", selection: $settings.preferences.sleepTimerMinutes) {
-                        ForEach(SleepTimerOption.options, id: \.self) { minutes in
-                            Text(minutes == 0 ? "关闭" : "\(minutes) 分钟").tag(minutes)
-                        }
-                    }
-                    Text("画中画：播放器右下角的 PiP 按钮可在支持的设备上开启（需 iOS 14+，部分直播流不支持）。")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                }
-
-                Section("弹幕") {
-                    Toggle("显示弹幕", isOn: $settings.preferences.danmaku.isEnabled)
-                    HStack {
-                        Text("字号")
-                        Slider(value: $settings.preferences.danmaku.fontSize, in: 12...28, step: 1)
-                        Text("\(Int(settings.preferences.danmaku.fontSize))")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    HStack {
-                        Text("不透明度")
-                        Slider(value: $settings.preferences.danmaku.opacity, in: 0.2...1.0, step: 0.05)
-                        Text("\(settings.preferences.danmaku.opacity, specifier: "%.2f")")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    HStack {
-                        Text("纵向位置")
-                        Slider(value: $settings.preferences.danmaku.verticalPosition, in: 0...1, step: 0.05)
-                        Text("\(settings.preferences.danmaku.verticalPosition, specifier: "%.2f")")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    DanmakuOverlayView(style: settings.preferences.danmaku)
-                        .frame(height: 60)
-                        .background(Color.black.opacity(0.6))
-                        .clipShape(RoundedRectangle(cornerRadius: 8))
-                    Text("本应用没有弹幕源：以上仅为弹幕样式设置，播放时只显示样式预览，不会拉取或显示任何弹幕内容。")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                }
-
-                Section("画质") {
-                    Picker("画质增强", selection: $settings.preferences.upscale) {
-                        ForEach(UpscaleLevel.allCases, id: \.self) { level in
-                            Text(level.displayName).tag(level)
-                        }
-                    }
-                    Toggle("渲染压力大时自动降级", isOn: $settings.preferences.autoDowngradeUpscale)
-                    Text("最高 1080p：增强为 Core Image 锐化近似实现，并非真正的超分辨率；输出尺寸上限 1080p。")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                }
-
-                Section("广告跳过") {
-                    Toggle("跳过明确标记的广告片段", isOn: $settings.preferences.adSkipEnabled)
-                    Text("仅跳过 HLS 清单中明确标记为广告的片段，无启发式检测，默认关闭。")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                }
-
-                Section("源") {
-                    NavigationLink("源管理") { SourcesView() }
-                }
-
-                Section("播放器") {
-                    Text("视频使用系统 AVPlayer 播放；短剧上下滑动切换；漫画竖向滚动阅读，阅读进度会自动保存。")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                }
-
-                Section("关于") {
-                    HStack {
-                        Text("版本")
-                        Spacer()
-                        Text("0.1.0").foregroundStyle(.secondary)
-                    }
-                    HStack {
-                        Text("插件引擎")
-                        Spacer()
-                        Text(pluginManager.engineName)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                    }
-                    Text("MultiSourcePlayer 是一个通用的免费开源聚合播放器框架。本应用不自带任何真实内容源，只内置一个公有领域示例插件。插件必须尊重版权和各网站的使用条款。")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                    Button("开源许可证（GPL-3.0）") { showingLicense = true }
-                }
+                .padding(.vertical, 18)
+                .padding(.bottom, 20)
             }
+            .background { ScreenBackdrop() }
             .navigationTitle("设置")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -145,25 +49,211 @@ struct SettingsView: View {
                 }
             }
             .alert("清除缓存？", isPresented: $showingClearCacheConfirm) {
-                Button("清除", role: .destructive) {
-                    cacheManager.clearAll()
-                }
+                Button("清除", role: .destructive) { cacheManager.clearAll() }
                 Button("取消", role: .cancel) {}
             } message: {
                 Text("将删除已缓存的漫画页面和图片缓存。")
             }
             .alert("清除观看历史？", isPresented: $showingClearHistoryConfirm) {
-                Button("清除", role: .destructive) {
-                    mediaStore.clearHistory()
-                }
+                Button("清除", role: .destructive) { mediaStore.clearHistory() }
                 Button("取消", role: .cancel) {}
             } message: {
                 Text("将删除观看历史和播放进度，收藏不受影响。")
             }
-            .sheet(isPresented: $showingLicense) {
-                LicenseView()
+            .sheet(isPresented: $showingLicense) { LicenseView() }
+            .sheet(isPresented: $showingSources) { SourcesView() }
+        }
+    }
+
+    // MARK: - Groups
+
+    private var playbackGroup: some View {
+        GlassSectionView(title: "播放") {
+            GlassRowView(title: "倍速", subtitle: "记住上次选择") {
+                Picker("倍速", selection: $settings.preferences.speed) {
+                    ForEach([0.5, 0.75, 1.0, 1.25, 1.5, 2.0], id: \.self) { rate in
+                        Text("\(rate, specifier: "%g")x").tag(rate)
+                    }
+                }
+                .pickerStyle(.menu)
+                .labelsHidden()
+            }
+            divider
+            GlassRowView(title: "画面比例") {
+                Picker("画面比例", selection: $settings.preferences.aspectMode) {
+                    ForEach(AspectMode.allCases, id: \.self) { mode in
+                        Text(mode.displayName).tag(mode)
+                    }
+                }
+                .pickerStyle(.menu)
+                .labelsHidden()
+            }
+            divider
+            GlassRowView(title: "自动播放下一集") {
+                Toggle("", isOn: $settings.preferences.autoPlayNext)
+                    .labelsHidden()
+            }
+            divider
+            GlassRowView(title: "睡眠定时", subtitle: "到点自动暂停播放") {
+                Picker("睡眠定时", selection: $settings.preferences.sleepTimerMinutes) {
+                    ForEach(SleepTimerOption.options, id: \.self) { minutes in
+                        Text(minutes == 0 ? "关闭" : "\(minutes) 分钟").tag(minutes)
+                    }
+                }
+                .pickerStyle(.menu)
+                .labelsHidden()
+            }
+            divider
+            note("画中画：播放器右下角的 PiP 按钮可在支持的设备上开启（需 iOS 14+，部分直播流不支持）。")
+        }
+    }
+
+    private var danmakuGroup: some View {
+        GlassSectionView(title: "弹幕") {
+            GlassRowView(title: "显示弹幕") {
+                Toggle("", isOn: $settings.preferences.danmaku.isEnabled)
+                    .labelsHidden()
+            }
+            divider
+            sliderRow("字号", value: Binding(
+                get: { Double(settings.preferences.danmaku.fontSize) },
+                set: { settings.preferences.danmaku.fontSize = CGFloat($0) }
+            ), range: 12...28, step: 1, format: { "\(Int($0))" })
+            divider
+            sliderRow("不透明度", value: $settings.preferences.danmaku.opacity, range: 0.2...1.0, step: 0.05, format: { String(format: "%.2f", $0) })
+            divider
+            sliderRow("纵向位置", value: $settings.preferences.danmaku.verticalPosition, range: 0...1, step: 0.05, format: { String(format: "%.2f", $0) })
+            divider
+            VStack(alignment: .leading, spacing: 8) {
+                DanmakuOverlayView(style: settings.preferences.danmaku)
+                    .frame(height: 60)
+                    .background(Color.black.opacity(0.6))
+                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+            divider
+            note("本应用没有弹幕源：以上仅为弹幕样式设置，播放时只显示样式预览，不会拉取或显示任何弹幕内容。")
+        }
+    }
+
+    private var qualityGroup: some View {
+        GlassSectionView(title: "画质") {
+            GlassRowView(title: "画质增强", subtitle: "Core Image 锐化近似") {
+                Picker("画质增强", selection: $settings.preferences.upscale) {
+                    ForEach(UpscaleLevel.allCases, id: \.self) { level in
+                        Text(level.displayName).tag(level)
+                    }
+                }
+                .pickerStyle(.menu)
+                .labelsHidden()
+            }
+            divider
+            GlassRowView(title: "渲染压力大时自动降级") {
+                Toggle("", isOn: $settings.preferences.autoDowngradeUpscale)
+                    .labelsHidden()
+            }
+            divider
+            note("最高 1080p：增强为 Core Image 锐化近似实现，并非真正的超分辨率；输出尺寸上限 1080p。")
+            divider
+            GlassRowView(title: "跳过明确标记的广告片段", subtitle: "仅 HLS 清单标记，默认关闭") {
+                Toggle("", isOn: $settings.preferences.adSkipEnabled)
+                    .labelsHidden()
             }
         }
+    }
+
+    private var storageGroup: some View {
+        GlassSectionView(title: "存储") {
+            GlassRowView(title: "漫画缓存", subtitle: "页面与图片缓存") {
+                Text(ByteCountFormatter.string(fromByteCount: cacheManager.diskUsageBytes, countStyle: .file))
+                    .font(.system(size: 13, design: .rounded))
+                    .foregroundStyle(.secondary)
+            }
+            divider
+            actionRow("清除缓存", tint: Palette.cyan) { showingClearCacheConfirm = true }
+            divider
+            actionRow("清除观看历史", tint: Palette.rose) { showingClearHistoryConfirm = true }
+        }
+    }
+
+    private var sourcesGroup: some View {
+        GlassSectionView(title: "源") {
+            actionRow("源管理", subtitle: "插件源、TVBox 配置与测速", tint: Palette.indigo) { showingSources = true }
+            divider
+            GlassRowView(title: "插件引擎") {
+                Text(pluginManager.engineName)
+                    .font(.system(size: 13, design: .rounded))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+        }
+    }
+
+    private var aboutGroup: some View {
+        GlassSectionView(title: "关于") {
+            GlassRowView(title: "版本", subtitle: "MultiSourcePlayer") {
+                Text(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.0")
+                    .font(.system(size: 13, design: .rounded))
+                    .foregroundStyle(.secondary)
+            }
+            divider
+            actionRow("开源许可证（GPL-3.0）", tint: Palette.amber) { showingLicense = true }
+            divider
+            note("MultiSourcePlayer 是一个通用的免费开源聚合播放器框架。本应用不自带任何真实内容源，只内置一个公有领域示例插件。插件必须尊重版权和各网站的使用条款。")
+        }
+    }
+
+    // MARK: - Row helpers
+
+    private var divider: some View {
+        Rectangle()
+            .fill(Palette.hairline)
+            .frame(height: 0.6)
+            .padding(.leading, 16)
+    }
+
+    private func note(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: 12))
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+    }
+
+    private func actionRow(_ title: String, subtitle: String? = nil, tint: Color, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            GlassRowView(title: title, subtitle: subtitle) {
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(tint)
+            }
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func sliderRow(
+        _ title: String,
+        value: Binding<Double>,
+        range: ClosedRange<Double>,
+        step: Double,
+        format: @escaping (Double) -> String
+    ) -> some View {
+        HStack(spacing: 10) {
+            Text(title)
+                .font(.system(size: 15, weight: .medium))
+                .frame(width: 68, alignment: .leading)
+            Slider(value: value, in: range, step: step)
+            Text(format(value.wrappedValue))
+                .font(.system(size: 12, design: .rounded))
+                .foregroundStyle(.secondary)
+                .monospacedDigit()
+                .frame(width: 34, alignment: .trailing)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
     }
 }
 
@@ -187,8 +277,10 @@ struct LicenseView: View {
 
                     完整许可证文本见仓库根目录的 LICENSE 文件。
                     """)
+                .font(.system(size: 13))
                 .padding()
             }
+            .background { ScreenBackdrop() }
             .navigationTitle("GPL-3.0")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

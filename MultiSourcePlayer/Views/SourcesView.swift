@@ -85,6 +85,8 @@ struct SourcesView: View {
                     Section { Text(message).font(.subheadline) }
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background { ScreenBackdrop() }
             .navigationTitle("来源管理")
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {

@@ -16,53 +16,43 @@ struct MangaLibraryView: View {
     @StateObject private var listing = ListingService()
 
     @State private var selected: MediaItem?
-    private let columns = [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())]
+    private var columns: [GridItem] { DSLayout.posterColumns }
 
     var body: some View {
         NavigationStack {
-            ScrollView {
+            ScrollView(showsIndicators: false) {
                 if listing.isLoading && listing.items.isEmpty {
-                    ProgressView().padding()
+                    SkeletonPosterGridView(count: 6).padding(.top, 20)
                 } else if listing.items.isEmpty {
-                    VStack(spacing: 12) {
-                        Image(systemName: "book.pages")
-                            .font(.largeTitle)
-                            .foregroundStyle(.secondary)
-                        Text("还没有漫画")
-                            .font(.headline)
-                        Text("安装一个提供漫画的插件后，这里会出现内容。\n自带的示例插件只有占位漫画，没有真实漫画内容。")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                            .multilineTextAlignment(.center)
-                    }
-                    .padding()
+                    EmptyStateView(
+                        icon: "book.pages",
+                        title: "还没有漫画",
+                        message: "安装一个提供漫画的插件后，这里会出现内容。自带的示例插件只有占位漫画，没有真实漫画内容。"
+                    )
+                    .padding(.top, 40)
                 } else {
-                    VStack(spacing: 16) {
+                    VStack(spacing: 18) {
                         InfoCardView(
                             icon: "info.circle",
                             title: "关于演示漫画",
                             message: "示例插件的占位漫画只有 3 页本地演示图（DemoManga），用来试读器。真实漫画请通过插件添加；本应用不捆绑任何漫画源。"
                         )
-                        LazyVGrid(columns: columns, spacing: 16) {
+                        LazyVGrid(columns: columns, spacing: DSLayout.gridRowSpacing) {
                             ForEach(listing.items) { item in
                                 Button { selected = item } label: {
-                                    VStack(alignment: .leading, spacing: 6) {
-                                        CoverImage(url: item.coverURL, width: 110, height: 150)
-                                            .clipShape(RoundedRectangle(cornerRadius: 10))
-                                            .shadow(color: .black.opacity(0.15), radius: 5, x: 0, y: 3)
-                                        Text(item.title)
-                                            .font(.subheadline)
-                                            .lineLimit(2)
-                                    }
+                                    PosterCardView(item: item, width: 110, height: 156)
                                 }
-                                .buttonStyle(.plain)
+                                .buttonStyle(LiftButtonStyle())
                             }
                         }
+                        .padding(.horizontal, DSLayout.gutter)
                     }
-                    .padding()
+                    .padding(.vertical, 16)
                 }
             }
+            .background { ScreenBackdrop() }
             .navigationTitle("漫画")
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { Task { await load() } } label: {

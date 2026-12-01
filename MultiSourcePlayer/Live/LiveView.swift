@@ -52,8 +52,11 @@ struct LiveView: View {
                     }
                 }
                 .listStyle(.plain)
+                .scrollContentBackground(.hidden)
             }
+            .background { ScreenBackdrop() }
             .navigationTitle("直播")
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("导入 M3U") { showingImporter = true }

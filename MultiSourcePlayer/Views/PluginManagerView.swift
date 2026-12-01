@@ -94,6 +94,8 @@ struct PluginManagerView: View {
                     Section { Text(message).font(.subheadline) }
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background { ScreenBackdrop() }
             .navigationTitle("插件管理")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
