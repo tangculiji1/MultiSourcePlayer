@@ -225,8 +225,10 @@ private final class DownloadSessionDelegate: NSObject, URLSessionDownloadDelegat
         guard totalBytesExpectedToWrite > 0,
               let episodeId = downloadTask.taskDescription else { return }
         let fraction = Double(totalBytesWritten) / Double(totalBytesExpectedToWrite)
-        Task { [weak manager] in
-            await MainActor.run { manager?.updateProgress(episodeId: episodeId, fraction: fraction) }
+        // The task is main-actor-isolated, so capturing the manager is
+        // fine even though DownloadManager is not Sendable.
+        Task { @MainActor [weak manager] in
+            manager?.updateProgress(episodeId: episodeId, fraction: fraction)
         }
     }
 
@@ -236,16 +238,16 @@ private final class DownloadSessionDelegate: NSObject, URLSessionDownloadDelegat
         didFinishDownloadingTo location: URL
     ) {
         guard let episodeId = downloadTask.taskDescription else { return }
-        Task { [weak manager] in
-            await MainActor.run { manager?.finishDownload(episodeId: episodeId, tempLocation: location) }
+        Task { @MainActor [weak manager] in
+            manager?.finishDownload(episodeId: episodeId, tempLocation: location)
         }
     }
 
     nonisolated func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
         guard error != nil,
               let episodeId = task.taskDescription else { return }
-        Task { [weak manager] in
-            await MainActor.run { manager?.failDownload(episodeId: episodeId) }
+        Task { @MainActor [weak manager] in
+            manager?.failDownload(episodeId: episodeId)
         }
     }
 }
