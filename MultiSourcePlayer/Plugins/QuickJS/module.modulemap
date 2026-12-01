@@ -1,10 +1,10 @@
 module CQuickJS {
+    header "cutils.h"
     header "quickjs.h"
     header "quickjs-atom.h"
     header "quickjs-opcode.h"
     header "libregexp.h"
     header "libunicode.h"
-    header "cutils.h"
     header "dtoa.h"
     header "list.h"
     export *
