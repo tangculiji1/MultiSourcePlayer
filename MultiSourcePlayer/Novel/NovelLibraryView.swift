@@ -24,40 +24,74 @@ struct NovelLibraryView: View {
     @State private var importError: String?
     @State private var readingBook: Book?
     @State private var readingChapters: [BookChapter] = []
+    @State private var downloadingBooks: Set<String> = []
 
     var body: some View {
         NavigationStack {
             List {
-                if books.isEmpty {
-                    Text("还没有本地小说\n导入 TXT 或 EPUB 文件后可离线阅读。")
+                Section("公有领域书库") {
+                    Text("Project Gutenberg 公有领域小说，点下载后离线阅读。")
+                        .font(.caption)
                         .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
-                        .frame(maxWidth: .infinity)
-                        .listRowBackground(Color.clear)
-                }
-                ForEach(books) { book in
-                    Button {
-                        readingChapters = loadChapters(for: book)
-                        readingBook = book
-                    } label: {
+                    ForEach(PublicDomainLibrary.books) { pdBook in
                         HStack {
                             VStack(alignment: .leading, spacing: 4) {
-                                Text(book.title).font(.headline).lineLimit(2)
-                                if let author = book.author {
-                                    Text(author).font(.subheadline).foregroundStyle(.secondary)
-                                }
-                                if book.lastChapterIndex > 0 || book.lastPosition > 0 {
-                                    Text("读到第 \(book.lastChapterIndex + 1) 章")
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                }
+                                Text(pdBook.title).font(.headline).lineLimit(2)
+                                Text("\(pdBook.author) · \(pdBook.year)")
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
+                                Text(pdBook.blurb)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(2)
                             }
                             Spacer()
-                            Image(systemName: "chevron.right").foregroundStyle(.tertiary)
+                            if books.contains(where: { $0.title == pdBook.title }) {
+                                Label("已下载", systemImage: "checkmark.circle.fill")
+                                    .font(.subheadline)
+                                    .foregroundStyle(.green)
+                            } else if downloadingBooks.contains(pdBook.id) {
+                                ProgressView()
+                            } else {
+                                Button("下载") { Task { await downloadBook(pdBook) } }
+                                    .buttonStyle(.bordered)
+                            }
                         }
                     }
                 }
-                .onDelete(perform: deleteBooks)
+
+                Section("本地书架") {
+                    if books.isEmpty {
+                        Text("还没有本地小说\n导入 TXT 或 EPUB 文件后可离线阅读。")
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                            .frame(maxWidth: .infinity)
+                            .listRowBackground(Color.clear)
+                    }
+                    ForEach(books) { book in
+                        Button {
+                            readingChapters = loadChapters(for: book)
+                            readingBook = book
+                        } label: {
+                            HStack {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(book.title).font(.headline).lineLimit(2)
+                                    if let author = book.author {
+                                        Text(author).font(.subheadline).foregroundStyle(.secondary)
+                                    }
+                                    if book.lastChapterIndex > 0 || book.lastPosition > 0 {
+                                        Text("读到第 \(book.lastChapterIndex + 1) 章")
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                }
+                                Spacer()
+                                Image(systemName: "chevron.right").foregroundStyle(.tertiary)
+                            }
+                        }
+                    }
+                    .onDelete(perform: deleteBooks)
+                }
             }
             .navigationTitle("小说")
             .toolbar {
@@ -214,6 +248,74 @@ struct NovelLibraryView: View {
             try? FileManager.default.removeItem(at: dir)
             importError = error.localizedDescription
         }
+    }
+
+    // MARK: - Public-domain online library
+
+    /// Download a Gutenberg plain text and add it to the local shelf.
+    private func downloadBook(_ pdBook: PublicDomainBook) async {
+        guard !downloadingBooks.contains(pdBook.id) else { return }
+        downloadingBooks.insert(pdBook.id)
+        defer { downloadingBooks.remove(pdBook.id) }
+        do {
+            let (data, _) = try await URLSession.shared.data(from: pdBook.textURL)
+            guard let text = String(data: data, encoding: .utf8)
+                    ?? String(data: data, encoding: .isoLatin1),
+                  !text.isEmpty else {
+                importError = "下载的文本为空或无法解码。"
+                return
+            }
+            let cleaned = stripGutenbergBoilerplate(text)
+            guard !cleaned.isEmpty else {
+                importError = "下载的文本为空。"
+                return
+            }
+            importDownloadedText(cleaned, title: pdBook.title, author: pdBook.author)
+        } catch {
+            importError = error.localizedDescription
+        }
+    }
+
+    private func importDownloadedText(_ text: String, title: String, author: String?) {
+        let bookId = UUID().uuidString
+        let dir = Self.booksDirectory().appendingPathComponent(bookId, isDirectory: true)
+        do {
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            let storedURL = dir.appendingPathComponent("source.txt")
+            try text.write(to: storedURL, atomically: true, encoding: .utf8)
+            let chapters = BookImporter.splitIntoChapters(text: text, bookId: bookId)
+            guard !chapters.isEmpty else {
+                try? FileManager.default.removeItem(at: dir)
+                importError = "未能从下载的文本中分章。"
+                return
+            }
+            let book = Book(id: bookId, title: title, author: author, fileURL: storedURL)
+            saveChapters(chapters, for: book)
+            books.insert(book, at: 0)
+            saveBooks()
+        } catch {
+            try? FileManager.default.removeItem(at: dir)
+            importError = error.localizedDescription
+        }
+    }
+
+    /// Strip the Project Gutenberg license header/footer, keeping only
+    /// the book text itself.
+    private func stripGutenbergBoilerplate(_ text: String) -> String {
+        var result = text
+        if let startRange = result.range(of: "*** START OF THE PROJECT GUTENBERG EBOOK"),
+           let newline = result[startRange.upperBound...].firstIndex(of: "\n") {
+            result = String(result[result.index(after: newline)...])
+        }
+        if let endRange = result.range(of: "*** END OF THE PROJECT GUTENBERG EBOOK") {
+            let before = result[..<endRange.lowerBound]
+            if let newline = before.lastIndex(of: "\n") {
+                result = String(result[..<newline])
+            } else {
+                result = String(before)
+            }
+        }
+        return result.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }
 
