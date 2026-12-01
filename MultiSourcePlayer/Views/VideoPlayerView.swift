@@ -954,6 +954,86 @@ enum SourceSwitchSheetHost {
     static var item: MediaItem?
 }
 
+// MARK: - Tracks
+
+/// Audio and subtitle selection for the item currently loaded, mirroring the
+/// 音轨 / 字幕 buttons 映匣 puts in its tool row.
+struct TrackSelectionSheet: View {
+    let player: AVPlayer
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var audioGroup: AVMediaSelectionGroup?
+    @State private var subtitleGroup: AVMediaSelectionGroup?
+    @State private var selectedAudio: AVMediaSelectionOption?
+    @State private var selectedSubtitle: AVMediaSelectionOption?
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section("音轨") {
+                    if let group = audioGroup, !group.options.isEmpty {
+                        ForEach(group.options, id: \.self) { option in
+                            row(option, selected: selectedAudio == option) {
+                                player.currentItem?.select(option, in: group)
+                                selectedAudio = option
+                            }
+                        }
+                    } else {
+                        Text("该视频没有可切换的音轨").foregroundStyle(.secondary)
+                    }
+                }
+
+                Section("字幕") {
+                    if let group = subtitleGroup {
+                        row(nil, selected: selectedSubtitle == nil, title: "关闭字幕") {
+                            player.currentItem?.select(nil, in: group)
+                            selectedSubtitle = nil
+                        }
+                        ForEach(group.options, id: \.self) { option in
+                            row(option, selected: selectedSubtitle == option) {
+                                player.currentItem?.select(option, in: group)
+                                selectedSubtitle = option
+                            }
+                        }
+                    } else {
+                        Text("字幕由片源直接压制在画面里").foregroundStyle(.secondary)
+                    }
+                }
+            }
+            .navigationTitle("音轨与字幕")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("完成") { dismiss() }
+                }
+            }
+            .onAppear(perform: load)
+        }
+        .presentationDetents([.medium, .large])
+    }
+
+    private func row(_ option: AVMediaSelectionOption?, selected: Bool, title: String? = nil, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack {
+                Text(title ?? option?.displayName ?? "默认")
+                    .foregroundStyle(.primary)
+                Spacer()
+                if selected {
+                    Image(systemName: "checkmark").foregroundStyle(Palette.accent)
+                }
+            }
+        }
+    }
+
+    private func load() {
+        guard let item = player.currentItem else { return }
+        audioGroup = item.asset.mediaSelectionGroup(forMediaCharacteristic: .audible)
+        subtitleGroup = item.asset.mediaSelectionGroup(forMediaCharacteristic: .legible)
+        selectedAudio = audioGroup.flatMap { item.currentMediaSelection.selectedMediaOption(in: $0) }
+        selectedSubtitle = subtitleGroup.flatMap { item.currentMediaSelection.selectedMediaOption(in: $0) }
+    }
+}
+
 // MARK: - Seek bar
 
 private struct SeekBar: View {
