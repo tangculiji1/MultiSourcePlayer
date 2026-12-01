@@ -406,6 +406,9 @@ struct PlaybackProgress: Codable, Hashable {
     var position: TimeInterval
     var pageIndex: Int
     var updatedAt: Date
+    /// Total duration in seconds, when known — used for the resume
+    /// progress bar. Defaulted so older saved progress still decodes.
+    var duration: TimeInterval? = nil
 
     init(
         mediaId: String,
@@ -413,7 +416,8 @@ struct PlaybackProgress: Codable, Hashable {
         chapterId: String? = nil,
         position: TimeInterval = 0,
         pageIndex: Int = 0,
-        updatedAt: Date = Date()
+        updatedAt: Date = Date(),
+        duration: TimeInterval? = nil
     ) {
         self.mediaId = mediaId
         self.episodeId = episodeId
@@ -421,5 +425,6 @@ struct PlaybackProgress: Codable, Hashable {
         self.position = position
         self.pageIndex = pageIndex
         self.updatedAt = updatedAt
+        self.duration = duration
     }
 }
