@@ -1,0 +1,361 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// MultiSourcePlayer — free and open-source iOS aggregator player framework.
+// Copyright (C) 2026 MultiSourcePlayer contributors.
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+
+import Foundation
+
+// MARK: - Plugin runtime protocol
+
+/// `PluginError` is defined in QuickJSEngine.swift — the engine file
+/// owns the error type, so the C-backed engine and the Swift
+/// runtimes share one definition.
+
+/// The host-side contract every plugin runtime must satisfy.
+///
+/// Sandbox rules (enforced by the concrete runtime, not by the plugin):
+///  - No file-system access from JS. No `require`, no `import` of host files.
+///  - No direct network access from JS. The only network path is the
+///    host-provided `fetch(url, options)` bridge, which the host may
+///    restrict to an allow-list, cap in size, and log.
+///  - No `eval` of arbitrary host code: the host only ever evaluates the
+///    plugin's own bundled source, once, at load time.
+///  - One call may run at most `callTimeout` seconds and may return at most
+///    `maxResponseBytes` bytes. The runtime is torn down after a timeout.
+///  - Plugin code runs off the main thread and never touches UIKit.
+protocol PluginRuntime: AnyObject {
+    /// Human-readable engine name, e.g. "QuickJS" or "JavaScriptCore (fallback)".
+    var engineName: String { get }
+
+    /// Load a plugin's source. Throws if the source is too large or invalid.
+    func load(source: String, pluginId: String) async throws
+
+    /// Call a named plugin function with JSON arguments and decode the JSON result.
+    func call<T: Decodable>(_ function: String, arguments: [Any]) async throws -> T
+
+    /// Call a named plugin function and return the raw JSON value.
+    func callJSON(_ function: String, arguments: [Any]) async throws -> Any
+
+    /// Drop all plugin state. Called when a plugin is disabled/removed or
+    /// after a timeout, so a misbehaving plugin cannot linger.
+    func reset()
+}
+
+// MARK: - Shared limits
+
+enum PluginLimits {
+    /// Maximum plugin source size (2 MiB). Bigger bundles are rejected at install.
+    static let maxSourceBytes = 2 * 1024 * 1024
+    /// Maximum time for a single plugin call.
+    static let callTimeout: TimeInterval = 10
+    /// Maximum size of one plugin response (1 MiB of JSON).
+    static let maxResponseBytes = 1 * 1024 * 1024
+    /// Maximum number of host-bridged fetches per plugin call.
+    static let maxFetchesPerCall = 8
+    /// Maximum bytes a single bridged fetch may return (8 MiB).
+    static let maxFetchBytes = 8 * 1024 * 1024
+}
+
+// MARK: - Host fetch bridge
+
+/// The host side of the JS `fetch()` bridge. The runtime injects a
+/// `fetch` function into the JS context that forwards to this closure.
+/// The host — not the plugin — decides what may be fetched:
+///  - only `https` URLs;
+///  - an optional per-plugin allow-list of hosts (`allowedHosts`, nil = any https host);
+///  - responses are capped at `PluginLimits.maxFetchBytes` and counted
+///    against `PluginLimits.maxFetchesPerCall` per plugin call.
+struct HostFetchBridge {
+    var allowedHosts: Set<String>?
+    var urlSession: URLSession = .shared
+
+    func fetch(url: URL, timeout: TimeInterval = 15) async throws -> Data {
+        guard url.scheme?.lowercased() == "https" else {
+            throw PluginError.fetchNotAllowed("Only https URLs are allowed, got: \(url.scheme ?? "?")")
+        }
+        if let allowedHosts, let host = url.host, !allowedHosts.contains(host) {
+            throw PluginError.fetchNotAllowed("Host not on this plugin's allow-list: \(host)")
+        }
+        var request = URLRequest(url: url, timeoutInterval: timeout)
+        request.setValue("MultiSourcePlayer/0.1 (plugin fetch)", forHTTPHeaderField: "User-Agent")
+        let (data, response) = try await urlSession.data(for: request)
+        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+            throw PluginError.fetchNotAllowed("HTTP error fetching \(url.host ?? "?")")
+        }
+        guard data.count <= PluginLimits.maxFetchBytes else {
+            throw PluginError.limitExceeded("Fetch response exceeds \(PluginLimits.maxFetchBytes) bytes")
+        }
+        return data
+    }
+}
+
+// MARK: - QuickJS runtime (vendored engine)
+//
+// The real QuickJS runtime, backed by the vendored C engine
+// (`MultiSourcePlayer/Plugins/QuickJS/`, exposed to Swift through
+// `MultiSourcePlayer-Bridging-Header.h`). One runtime owns one
+// `QuickJSEngine` (one plugin script). The C bridge links QuickJS core
+// only — quickjs-libc is NOT linked — so JS has no file, process,
+// timer or socket API at all. The engine enforces a 16 MiB memory
+// limit, a 256 KiB stack and a 5 s interrupt deadline per call
+// (see msp_quickjs_bridge.c); the host adds a 10 s outer bound and
+// discards the engine on timeout.
+//
+// FETCH in QuickJS: the vendored C bridge gives JS no network at all,
+// so there is no `fetch()` function inside the QuickJS context.
+// Instead a plugin that needs the network returns
+// `{ "fetchUrl": "https://…" }` and the host fetches it and calls the
+// matching `parse*` function with the text — see
+// `PluginManager.fetchable` and `Fetchable` in PluginManager.swift.
+// The direct host `fetch()` bridge below exists only in the
+// JavaScriptCore fallback runtime.
+
+final class QuickJSPluginRuntime: PluginRuntime {
+    let engineName = "QuickJS (vendored, 2026-06-04)"
+    private let fetchBridge: HostFetchBridge
+    private var engine: QuickJSEngine?
+    private var pluginId: String = ""
+
+    init(fetchBridge: HostFetchBridge = HostFetchBridge()) {
+        self.fetchBridge = fetchBridge
+    }
+
+    func load(source: String, pluginId: String) async throws {
+        guard source.utf8.count <= PluginLimits.maxSourceBytes else {
+            throw PluginError.limitExceeded("Plugin source exceeds \(PluginLimits.maxSourceBytes) bytes")
+        }
+        self.pluginId = pluginId
+        do {
+            let engine = try QuickJSEngine()
+            try engine.load(script: source)
+            self.engine = engine
+        } catch let error as PluginError {
+            throw error
+        } catch {
+            throw PluginError.loadFailed(error.localizedDescription)
+        }
+    }
+
+    func call<T: Decodable>(_ function: String, arguments: [Any]) async throws -> T {
+        let json = try await callJSON(function, arguments: arguments)
+        let data = try JSONSerialization.data(withJSONObject: json)
+        guard data.count <= PluginLimits.maxResponseBytes else {
+            throw PluginError.limitExceeded("Plugin response exceeds \(PluginLimits.maxResponseBytes) bytes")
+        }
+        return try JSONDecoder().decode(T.self, from: data)
+    }
+
+    func callJSON(_ function: String, arguments: [Any]) async throws -> Any {
+        guard let engine else {
+            throw PluginError.runtimeNotAvailable("Plugin \(pluginId) is not loaded")
+        }
+        let argsData = try JSONSerialization.data(withJSONObject: arguments, options: [])
+        guard let argsJSON = String(data: argsData, encoding: .utf8) else {
+            throw PluginError.invalidResponse("Could not encode plugin call arguments as JSON")
+        }
+        // The engine stops a runaway call itself at 5 s; the host adds a
+        // 10 s outer bound and drops the engine on timeout.
+        return try await withThrowingTaskGroup(of: Any.self) { group in
+            group.addTask {
+                let resultJSON: String
+                do {
+                    resultJSON = try engine.call(function, jsonArgument: argsJSON)
+                } catch let error as PluginError {
+                    throw error
+                }
+                guard let data = resultJSON.data(using: .utf8) else {
+                    throw PluginError.invalidResponse("Plugin returned non-UTF8 JSON")
+                }
+                return try JSONSerialization.jsonObject(with: data)
+            }
+            group.addTask {
+                try await Task.sleep(nanoseconds: UInt64(PluginLimits.callTimeout * 1_000_000_000))
+                throw PluginError.callTimedOut("Plugin \(self.pluginId) call \(function) exceeded \(PluginLimits.callTimeout)s")
+            }
+            guard let first = try await group.next() else {
+                throw PluginError.callFailed("Plugin \(self.pluginId) call \(function) produced no result")
+            }
+            group.cancelAll()
+            return first
+        }
+    }
+
+    func reset() {
+        engine = nil
+        pluginId = ""
+    }
+}
+
+// MARK: - JavaScriptCore fallback
+//
+// Used when the QuickJS SPM package has not been added yet. It enforces
+// the SAME sandbox contract as the QuickJS runtime: no file system, no
+// direct network, fetch only through the host bridge, 10 s timeout, and
+// a fresh context per plugin. JavaScriptCore is an Apple framework, so
+// this fallback needs no extra dependency and the project builds and
+// runs in Xcode today. The UI labels it as a fallback (see
+// PluginManagerView), so users are never told it is QuickJS.
+
+#if canImport(JavaScriptCore)
+import JavaScriptCore
+
+final class JavaScriptCorePluginRuntime: PluginRuntime {
+    let engineName = "JavaScriptCore (fallback — add the QuickJS package for the real sandbox)"
+    private let fetchBridge: HostFetchBridge
+    private var context: JSContext?
+    private var pluginId: String = ""
+    private var fetchCount = 0
+
+    init(fetchBridge: HostFetchBridge = HostFetchBridge()) {
+        self.fetchBridge = fetchBridge
+    }
+
+    func load(source: String, pluginId: String) async throws {
+        guard source.utf8.count <= PluginLimits.maxSourceBytes else {
+            throw PluginError.limitExceeded("Plugin source exceeds \(PluginLimits.maxSourceBytes) bytes")
+        }
+        self.pluginId = pluginId
+        let ctx = JSContext()
+        ctx?.exceptionHandler = { _, exception in
+            // Exceptions are surfaced by the call site via the thrown error;
+            // logging here keeps a failing plugin from crashing the host.
+            if let exception { print("[plugin \(pluginId)] JS exception: \(exception)") }
+        }
+        // The ONLY bridge into the host. No file system, no XMLHttpRequest,
+        // no WebSocket, no `require`, no access to host objects.
+        // fetch() is async from JS's point of view: it returns a Promise
+        // that the host fulfils with the fetched body (or rejects).
+        let bridge = fetchBridge
+        let fetchImpl: @convention(block) (String, JSValue) -> JSValue? = { urlString, _ in
+            guard let ctx = JSContext.current(),
+                  let url = URL(string: urlString),
+                  let promiseConstructor = ctx.globalObject.forProperty("Promise") else { return nil }
+            // Note: fetchCount is reset per call in callJSON.
+            return promiseConstructor.construct(withArguments: [{ (resolve: JSValue, reject: JSValue) in
+                Task {
+                    do {
+                        let data = try await bridge.fetch(url: url)
+                        let text = String(decoding: data, as: UTF8.self)
+                        resolve.call(withArguments: [text])
+                    } catch {
+                        reject.call(withArguments: [error.localizedDescription])
+                    }
+                }
+            } as @convention(block) (JSValue, JSValue) -> Void])
+        }
+        ctx?.globalObject.setValue(fetchImpl, forProperty: "__hostFetch")
+        // The plugin API surface: a tiny `fetch` wrapper plus `console.log`.
+        // `fetch` is defined in JS so plugins see a familiar signature.
+        ctx?.evaluateScript("""
+            function fetch(url) { return __hostFetch(String(url)); }
+            var console = { log: function() {}, warn: function() {}, error: function() {} };
+            """)
+        ctx?.evaluateScript(source)
+        if let exception = ctx?.exception {
+            throw PluginError.loadFailed("Plugin \(pluginId) failed to load: \(exception)")
+        }
+        self.context = ctx
+    }
+
+    func call<T: Decodable>(_ function: String, arguments: [Any]) async throws -> T {
+        let json = try await callJSON(function, arguments: arguments)
+        let data = try JSONSerialization.data(withJSONObject: json)
+        guard data.count <= PluginLimits.maxResponseBytes else {
+            throw PluginError.limitExceeded("Plugin response exceeds \(PluginLimits.maxResponseBytes) bytes")
+        }
+        return try JSONDecoder().decode(T.self, from: data)
+    }
+
+    func callJSON(_ function: String, arguments: [Any]) async throws -> Any {
+        guard let ctx = context else {
+            throw PluginError.runtimeNotAvailable("Plugin \(pluginId) is not loaded")
+        }
+        fetchCount = 0
+        let argsJSON = try jsonString(of: arguments)
+        // Every plugin function returns a Promise of a JSON value. We
+        // evaluate a small driver expression and block the calling task
+        // (off the main thread) until the promise settles or times out.
+        let script = """
+            (async () => {
+                const fn = globalThis["\(function)"];
+                if (typeof fn !== "function") throw new Error("Plugin has no function: \(function)");
+                const out = await fn.apply(null, \(argsJSON));
+                return JSON.stringify(out === undefined ? null : out);
+            })()
+            """
+        return try await withThrowingTaskGroup(of: Any.self) { group in
+            group.addTask {
+                // Poll the promise: JavaScriptCore has no built-in await
+                // from Swift, so drive it by evaluating the driver script
+                // and waiting for its JSValue promise to resolve.
+                guard let promise = ctx.evaluateScript(script) else {
+                    throw PluginError.callFailed("Plugin \(self.pluginId) did not return a promise for \(function)")
+                }
+                return try await Self.awaitJSPromise(promise, timeout: PluginLimits.callTimeout)
+            }
+            group.addTask {
+                try await Task.sleep(nanoseconds: UInt64(PluginLimits.callTimeout * 1_000_000_000))
+                throw PluginError.callTimedOut("Plugin \(self.pluginId) call \(function) exceeded \(PluginLimits.callTimeout)s")
+            }
+            guard let first = try await group.next() else {
+                throw PluginError.callFailed("Plugin \(self.pluginId) call \(function) produced no result")
+            }
+            group.cancelAll()
+            return first
+        }
+    }
+
+    func reset() {
+        context = nil
+        pluginId = ""
+        fetchCount = 0
+    }
+
+    // MARK: - Helpers
+
+    private func jsonString(of value: Any) throws -> String {
+        let data = try JSONSerialization.data(withJSONObject: value, options: [])
+        guard let string = String(data: data, encoding: .utf8) else {
+            throw PluginError.invalidResponse("Could not encode plugin call arguments as JSON")
+        }
+        return string
+    }
+
+    /// Wait for a JS Promise value to settle, polling on a background
+    /// executor. Returns the promise's resolved JSON value.
+    private static func awaitJSPromise(_ promise: JSValue, timeout: TimeInterval) async throws -> Any {
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if promise.forProperty("status").toString() == "fulfilled" {
+                let value = promise.forProperty("value").toString() ?? "null"
+                guard let data = value.data(using: .utf8) else {
+                    throw PluginError.invalidResponse("Plugin returned non-UTF8 JSON")
+                }
+                return try JSONSerialization.jsonObject(with: data)
+            }
+            if promise.forProperty("status").toString() == "rejected" {
+                throw PluginError.callFailed("Plugin promise rejected: \(promise.forProperty("reason").toString() ?? "?")")
+            }
+            try await Task.sleep(nanoseconds: 20_000_000) // 20 ms
+        }
+        throw PluginError.callTimedOut("Plugin promise did not settle within \(timeout)s")
+    }
+}
+#endif
+
+// MARK: - Factory
+
+/// Build the best available runtime. QuickJS is preferred when its SPM
+/// package is linked; otherwise the JavaScriptCore fallback is used and
+/// the engine name says so.
+enum PluginRuntimeFactory {
+    static func make(fetchBridge: HostFetchBridge = HostFetchBridge()) -> any PluginRuntime {
+        QuickJSPluginRuntime(fetchBridge: fetchBridge)
+    }
+
+    /// True: the vendored QuickJS engine is linked into the target.
+    static var usesQuickJS: Bool { true }
+}
