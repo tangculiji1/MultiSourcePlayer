@@ -17,7 +17,7 @@ public protocol MediaPlayback: AnyObject {
     var duration: TimeInterval { get }
     var fileSize: Double { get }
     var naturalSize: CGSize { get }
-    var chapters: [Chapter] { get }
+    var chapters: [KSChapter] { get }
     var currentPlaybackTime: TimeInterval { get }
     func prepareToPlay()
     func shutdown()
@@ -58,7 +58,7 @@ public class DynamicInfo: ObservableObject {
     }
 }
 
-public struct Chapter {
+public struct KSChapter {
     public let start: TimeInterval
     public let end: TimeInterval
     public let title: String

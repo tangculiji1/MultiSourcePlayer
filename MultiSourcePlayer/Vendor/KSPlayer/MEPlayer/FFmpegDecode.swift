@@ -39,23 +39,10 @@ class FFmpegDecode: DecodeProtocol {
             return
         }
 
-        // 需要avcodec_send_packet之后，properties的值才会变成FF_CODEC_PROPERTY_CLOSED_CAPTIONS
-        if packet.assetTrack.mediaType == .video {
-            if Int32(codecContext.pointee.properties) & FF_CODEC_PROPERTY_CLOSED_CAPTIONS != 0, packet.assetTrack.closedCaptionsTrack == nil {
-                var codecpar = AVCodecParameters()
-                codecpar.codec_type = AVMEDIA_TYPE_SUBTITLE
-                codecpar.codec_id = AV_CODEC_ID_EIA_608
-                if let subtitleAssetTrack = FFmpegAssetTrack(codecpar: codecpar) {
-                    subtitleAssetTrack.name = "Closed Captions"
-                    subtitleAssetTrack.startTime = packet.assetTrack.startTime
-                    subtitleAssetTrack.timebase = packet.assetTrack.timebase
-                    let subtitle = SyncPlayerItemTrack<SubtitleFrame>(mediaType: .subtitle, frameCapacity: 255, options: options)
-                    subtitleAssetTrack.subtitle = subtitle
-                    packet.assetTrack.closedCaptionsTrack = subtitleAssetTrack
-                    subtitle.decode()
-                }
-            }
-        }
+        // FFmpeg 9 dropped AVCodecContext.properties and the closed-caption
+        // flag that was read from it, so the EIA-608 side-channel is no
+        // longer synthesised here; embedded captions arrive as ordinary
+        // subtitle tracks instead.
 
         while true {
             let result = avcodec_receive_frame(codecContext, coreFrame)

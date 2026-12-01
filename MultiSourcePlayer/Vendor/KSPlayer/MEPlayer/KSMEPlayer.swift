@@ -289,7 +289,7 @@ extension KSMEPlayer: MEPlayerDelegate {
 }
 
 extension KSMEPlayer: MediaPlayerProtocol {
-    public var chapters: [Chapter] {
+    public var chapters: [KSChapter] {
         playerItem.chapters
     }
 

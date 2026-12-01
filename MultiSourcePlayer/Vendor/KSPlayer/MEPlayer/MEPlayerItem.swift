@@ -40,7 +40,7 @@ public final class MEPlayerItem: Sendable {
     private var videoDisplayCount = UInt8(0)
     private var seekByBytes = false
     private var lastVideoDisplayTime = CACurrentMediaTime()
-    public private(set) var chapters: [Chapter] = []
+    public private(set) var chapters: [KSChapter] = []
     public var currentPlaybackTime: TimeInterval {
         state == .seeking ? seekTime : (mainClock().time - startTime).seconds
     }
@@ -260,7 +260,7 @@ extension MEPlayerItem {
                     let end = timeBase.cmtime(for: chapter.end).seconds
                     let metadata = toDictionary(chapter.metadata)
                     let title = metadata["title"] ?? ""
-                    chapters.append(Chapter(start: start, end: end, title: title))
+                    chapters.append(KSChapter(start: start, end: end, title: title))
                 }
             }
         }
