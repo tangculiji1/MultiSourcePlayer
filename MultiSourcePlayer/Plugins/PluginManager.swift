@@ -228,17 +228,28 @@ final class PluginManager: ObservableObject {
     func categories(on plugin: InstalledPlugin) async throws -> [SourceCategory] {
         if plugin.manifest.engine == "iduanju" {
             let raw = try await callJSON("home", on: plugin)
-            return IDuanJuAdapter.categories(from: raw)
+            return IDuanJuAdapter.categories(from: raw, kind: plugin.manifest.kinds.first ?? .shortDrama)
         }
         return try await call("categories", on: plugin)
     }
 
     func list(category: String, page: Int, on plugin: InstalledPlugin) async throws -> [MediaItem] {
         if plugin.manifest.engine == "iduanju" {
+            var effective = category
+            // The browse grids ask every plugin for "all"; i短剧 plugins
+            // only answer real category ids (`rank:all:hot`, …), so fall
+            // back to the first category their home() advertises.
+            if effective.isEmpty || effective == "all" {
+                let home = try await callJSON("home", on: plugin)
+                effective = IDuanJuAdapter
+                    .categories(from: home, kind: plugin.manifest.kinds.first ?? .shortDrama)
+                    .first?.id ?? ""
+            }
+            guard !effective.isEmpty else { return [] }
             let raw = try await callJSON(
                 "category",
                 on: plugin,
-                arguments: [["id": category, "page": page]]
+                arguments: [["id": effective, "page": page]]
             )
             return IDuanJuAdapter.items(
                 from: raw,

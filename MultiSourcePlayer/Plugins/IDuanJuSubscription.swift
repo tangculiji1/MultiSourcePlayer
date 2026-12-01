@@ -211,13 +211,19 @@ enum IDuanJuAdapter {
             if let ms = (dict["updatedAtMs"] as? NSNumber)?.doubleValue, ms > 0 {
                 updated = Date(timeIntervalSince1970: ms / 1000)
             }
+            // i短剧 items carry `remarks` ("全122集"), `author` and `tags`;
+            // there is no long `description` on a list row.
+            let summary = string(dict["description"]) ?? string(dict["remarks"])
+            let tags = (dict["tags"] as? [Any])?.compactMap { string($0) } ?? []
             out.append(MediaItem(
                 id: id,
                 pluginId: pluginId,
                 kind: kind,
                 title: title,
+                author: string(dict["author"]),
                 coverURL: cover,
-                description: string(dict["description"]),
+                description: summary,
+                tags: tags,
                 episodeCount: count,
                 updatedAt: updated
             ))
@@ -225,32 +231,43 @@ enum IDuanJuAdapter {
         return out
     }
 
-    static func categories(from raw: Any) -> [SourceCategory] {
+    static func categories(from raw: Any, kind: ContentKind) -> [SourceCategory] {
         guard let dict = raw as? [String: Any],
               let list = dict["categories"] as? [[String: Any]] else { return [] }
         return list.compactMap { entry in
             guard let id = string(entry["id"]), let name = string(entry["name"]) else { return nil }
-            return SourceCategory(id: id, name: name, kind: .video)
+            return SourceCategory(id: id, name: name, kind: kind)
         }
     }
 
+    /// Episodes come either as a flat `episodes` array or, as i短剧 does
+    /// it, grouped by line: `lines: [{name, episodes: [{id, name}]}]`.
     /// Episode ids are encoded as `seriesId|episodeId` so `playURL`
     /// can rebuild the pair the plugin's `play` expects.
     static func episodes(from raw: Any, mediaId: String) -> [Episode] {
-        guard let dict = raw as? [String: Any],
-              let list = dict["episodes"] as? [[String: Any]] else { return [] }
+        guard let dict = raw as? [String: Any] else { return [] }
+        var entries: [[String: Any]] = []
+        if let list = dict["episodes"] as? [[String: Any]] {
+            entries = list
+        } else if let lines = dict["lines"] as? [[String: Any]] {
+            for line in lines {
+                if let list = line["episodes"] as? [[String: Any]] { entries += list }
+            }
+        }
         var out: [Episode] = []
-        for (index, entry) in list.enumerated() {
-            guard let episodeId = string(entry["id"]) else { continue }
-            let title = string(entry["title"]) ?? "第 \(index + 1) 集"
+        for (index, entry) in entries.enumerated() {
+            guard let episodeId = string(entry["id"]) ?? (entry["id"] as? NSNumber)?.stringValue else { continue }
+            let title = string(entry["title"]) ?? string(entry["name"]) ?? "第 \(index + 1) 集"
             // Some plugins already hand out a playable URL in `detail`;
             // when they don't, the feed resolves it through `play` on demand.
             let playURL = string(entry["url"]).flatMap { URL(string: $0) }
+            let duration = (entry["duration"] as? NSNumber)?.doubleValue
             out.append(Episode(
                 id: "\(mediaId)|\(episodeId)",
                 mediaId: mediaId,
                 index: index,
                 title: title,
+                duration: (duration ?? 0) > 0 ? duration : nil,
                 playURL: playURL
             ))
         }
@@ -261,24 +278,34 @@ enum IDuanJuAdapter {
         guard let dict = raw as? [String: Any],
               let title = string(dict["title"]) else { return nil }
         let cover = string(dict["cover"]).flatMap { URL(string: $0) }
-        let episodes = (dict["episodes"] as? [[String: Any]])?.count
+        let count = (dict["totalEps"] as? NSNumber)?.intValue
+            ?? (dict["episodes"] as? [Any])?.count
+        let tags = (dict["tags"] as? [Any])?.compactMap { string($0) } ?? []
         return MediaItem(
             id: mediaId,
             pluginId: pluginId,
             kind: .video,
             title: title,
+            author: string(dict["author"]),
             coverURL: cover,
-            description: string(dict["description"]),
-            episodeCount: episodes
+            description: string(dict["desc"]) ?? string(dict["description"]),
+            tags: tags,
+            episodeCount: count
         )
     }
 
+    /// `play` returns a stream list (`{streams:[{url}], expiresAt}`) or,
+    /// on simpler plugins, `{url}` / `{data:{url}}` / a bare URL string.
     static func playURL(from raw: Any) -> URL? {
         if let text = raw as? String, let url = URL(string: text) { return url }
-        if let dict = raw as? [String: Any] {
-            if let text = string(dict["url"]), let url = URL(string: text) { return url }
-            if let data = dict["data"] as? [String: Any],
-               let text = string(data["url"]), let url = URL(string: text) { return url }
+        guard let dict = raw as? [String: Any] else { return nil }
+        if let text = string(dict["url"]), let url = URL(string: text) { return url }
+        if let data = dict["data"] as? [String: Any],
+           let text = string(data["url"]), let url = URL(string: text) { return url }
+        if let streams = dict["streams"] as? [[String: Any]] {
+            for stream in streams {
+                if let text = string(stream["url"]), let url = URL(string: text) { return url }
+            }
         }
         return nil
     }

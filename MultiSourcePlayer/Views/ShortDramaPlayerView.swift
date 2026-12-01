@@ -59,6 +59,9 @@ struct ShortDramaFeedView: View {
             }
             .navigationTitle("短剧")
             .navigationBarTitleDisplayMode(.inline)
+            .onChange(of: currentIndex) { _, newValue in
+                resolveStreams(around: newValue)
+            }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { Task { await load() } } label: {
@@ -96,6 +99,7 @@ struct ShortDramaFeedView: View {
     /// Load short dramas from every enabled plugin, then take the first
     /// title's episodes as the feed. (A production feed would interleave
     /// titles; the episode-list sheet lets the user switch titles.)
+    @MainActor
     private func load() async {
         listing.bind(to: pluginManager)
         isLoading = true
@@ -118,6 +122,28 @@ struct ShortDramaFeedView: View {
         }
         episodes = loaded
         currentIndex = 0
+        resolveStreams(around: 0)
+    }
+
+    /// Resolve streams for the visible page and the next two, so swiping
+    /// up never lands on a page that is still without a URL.
+    @MainActor
+    private func resolveStreams(around index: Int) {
+        guard let media = selectedMedia,
+              !episodes.isEmpty,
+              let plugin = pluginManager.enabledPlugins.first(where: { $0.id == media.pluginId }) else { return }
+        let upper = min(index + 2, episodes.count - 1)
+        guard index <= upper else { return }
+        for position in index...upper where episodes[position].playURL == nil {
+            let episodeId = episodes[position].id
+            Task { @MainActor in
+                guard !episodes.contains(where: { $0.id == episodeId && $0.playURL != nil }) else { return }
+                guard let url = try? await pluginManager.playURL(episodeId: episodeId, on: plugin) else { return }
+                if let slot = episodes.firstIndex(where: { $0.id == episodeId }) {
+                    episodes[slot].playURL = url
+                }
+            }
+        }
     }
 }
 
@@ -223,6 +249,14 @@ struct ShortDramaPage: View {
             }
         }
         .onDisappear { player?.pause() }
+        // Plugins that resolve streams on `play` (i短剧) fill the URL
+        // in after the page is on screen; attach the player then.
+        .onChange(of: episode.playURL) { _, newValue in
+            guard let url = newValue, player == nil else { return }
+            player = AVPlayer(url: url)
+            player?.actionAtItemEnd = .none
+            if isActive { player?.play() }
+        }
     }
 
     private func skip(by seconds: Double) {
