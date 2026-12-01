@@ -279,11 +279,16 @@ struct PluginManifest: Codable, Hashable, Identifiable {
     var allowedDomains: [String]
     var sha256: String?
     var ed25519Signature: String?
+    /// Which script contract this plugin speaks. `nil` (or "msp") is this
+    /// app's own API (`search`/`list`/`episodes`/`playUrl` on globals);
+    /// "iduanju" marks an i短剧 plugin (`export default { home, … }`),
+    /// which runs on `IDuanJuRuntime` and is adapted by PluginManager.
+    var engine: String?
 
     // Manifests written by hand often omit the defaulted fields.
     enum CodingKeys: String, CodingKey {
         case id, name, version, author, description, license, main, kinds, homepage, minAppVersion
-        case pluginType, allowedDomains, sha256, ed25519Signature
+        case pluginType, allowedDomains, sha256, ed25519Signature, engine
     }
 
     init(from decoder: Decoder) throws {
@@ -303,6 +308,7 @@ struct PluginManifest: Codable, Hashable, Identifiable {
         allowedDomains = try c.decodeIfPresent([String].self, forKey: .allowedDomains) ?? []
         sha256 = try c.decodeIfPresent(String.self, forKey: .sha256)
         ed25519Signature = try c.decodeIfPresent(String.self, forKey: .ed25519Signature)
+        engine = try c.decodeIfPresent(String.self, forKey: .engine)
     }
 
     init(
@@ -319,7 +325,8 @@ struct PluginManifest: Codable, Hashable, Identifiable {
         pluginType: PluginType? = nil,
         allowedDomains: [String] = [],
         sha256: String? = nil,
-        ed25519Signature: String? = nil
+        ed25519Signature: String? = nil,
+        engine: String? = nil
     ) {
         self.id = id
         self.name = name
@@ -335,6 +342,7 @@ struct PluginManifest: Codable, Hashable, Identifiable {
         self.allowedDomains = allowedDomains
         self.sha256 = sha256
         self.ed25519Signature = ed25519Signature
+        self.engine = engine
     }
 }
 

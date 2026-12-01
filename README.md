@@ -56,7 +56,8 @@ Plugin authors must respect copyright and each site's terms of use. Do not write
 ### 导入插件 / 订阅 / 直播源
 
 - **单个插件**：「我的 → 插件管理 → 添加 → 从文件安装」，选 `.js` 文件（同名 `.json` 清单要放在旁边）；或「从 URL 安装」。
-- **订阅导入**：插件管理里的「订阅导入」，粘贴一份订阅 JSON（`{"plugins": [清单, …]}`）——只校验清单格式并列出，不会自动下载 `.js` 源码，也不接受订阅 URL；每个插件仍需单独安装 `.js`。
+- **i短剧插件订阅**：插件管理 →「订阅导入 → i短剧插件订阅」，填 `…/subscription.json` 订阅地址（或粘贴整份订阅 JSON）。每条 `plugins[]` 会按其 `manifest` 相对路径下载 `.idjplugin`（JSON 包：`{manifest, files}`），取出 `files[entry]` 源码安装为插件，清单里的 `engine` 记为 `iduanju`，`type` 决定它进哪个 Tab（shortdrama → 短剧）。插件跑在独立的 **i短剧兼容运行时**（JavaScriptCore）：`host.http.request / storage / crypto(md5, sha256, aes) / codec / log / error`，并有 `export default { home, category, search, detail, play }` 到本应用 `categories / list / search / detail / episodes / playUrl` 的适配。没有 `require`、没有文件系统、没有直接 `fetch`。
+- **订阅导入（本应用格式）**：同一入口里的「粘贴订阅 JSON」，粘贴 `{"plugins": [清单, …]}`——只校验清单格式并列出，不会自动下载源码。
 - **M3U 直播**：插件管理的「导入 M3U」或直播 Tab 里的导入按钮，选 `.m3u` 文件，频道会存到本地，在「直播」Tab 查看。
 - **TVBox / MAC 源**：「我的 → 源管理」里有四种导入方式——粘贴整份 TVBox 配置 JSON、粘贴分享文本（含 base64 长串）、填订阅链接直接拉取、从 `.json` / `.txt` 文件导入。配置里每个 `type` 为 `0` / `1` 的站点会各自成为一条源（一次通常导入十几到几十个），只保留 `api` 为 http(s) 的影视站点，重复接口自动跳过；只含 `{"urls":[…]}` 的简表和单个 CMS 接口地址也能直接吃。每条源可单独启用/禁用、测速、左滑删除。导入后：视频页出现「TVBox 最新」横滑，全局搜索会并发查询所有已启用的站点，详情页按 MacCMS 的 `vod_play_url` 拆出线路与选集，能直接播放的 http(s) 直链进选集网格。需要站点解析器的线路、magnet/ed2k 线路会被跳过。仓库不内置任何源列表。
 
@@ -82,6 +83,7 @@ Plugin authors must respect copyright and each site's terms of use. Do not write
 | --- | --- | --- |
 | 插件清单 v2：类型/域名白名单/SHA-256/Ed25519 | iDuanJu idj1 | `PluginManifest` v2、`DomainAllowlist`、`PluginSubscription.swift` |
 | 订阅导入、粘贴导入、M3U 导入 | iDuanJu | `PluginSubscription.swift`、`M3UParser.swift` |
+| i短剧 `.idjplugin` 订阅与运行时（host.http / crypto / storage / export default 适配） | iDuanJu 插件格式 | `Plugins/IDuanJuSubscription.swift`、`Plugins/IDuanJuRuntime.swift` |
 | TVBox 配置（CMS/T4/JS/Python）、测速 | iDuanJu | `TVBox/TVBoxConfig.swift`、`TVBox/TVBoxManager.swift` |
 | 小说：TXT/EPUB、Legado 书源规则、分页/滚动、TTS | iDuanJu | `Novel/BookModels.swift`、`NovelLibraryView.swift`、`NovelReaderView.swift` |
 | 漫画竖读/横翻、连续加载、进度 | iDuanJu | `MangaLibraryView.swift`（已有，按同一模式扩展） |

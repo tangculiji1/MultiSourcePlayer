@@ -108,7 +108,15 @@ struct ShortDramaFeedView: View {
         }
         selectedMedia = first
         mediaStore.recordView(first)
-        episodes = (try? await pluginManager.episodes(id: first.id, on: plugin)) ?? []
+        var loaded = (try? await pluginManager.episodes(id: first.id, on: plugin)) ?? []
+        // Plugins that only resolve a stream on `play` (i短剧 does) need
+        // the first pages prefetched, or the feed would open on black.
+        for index in loaded.indices.prefix(3) where loaded[index].playURL == nil {
+            if let url = try? await pluginManager.playURL(episodeId: loaded[index].id, on: plugin) {
+                loaded[index].playURL = url
+            }
+        }
+        episodes = loaded
         currentIndex = 0
     }
 }

@@ -170,10 +170,21 @@ final class PluginManager: ObservableObject {
     // MARK: - Calling plugins
 
     /// The runtime for a plugin, loading its source on first use.
+    ///
+    /// i短剧 plugins (`engine == "iduanju"`) speak a different contract
+    /// (`export default { home, category, search, detail, play }` plus a
+    /// `host.*` bridge) and run on `IDuanJuRuntime`; everything else uses
+    /// this app's own QuickJS plugin API.
     private func runtime(for plugin: InstalledPlugin) async throws -> any PluginRuntime {
         if let runtime = runtimes[plugin.id] { return runtime }
         let source = try String(contentsOf: plugin.sourceURL, encoding: .utf8)
-        let runtime = PluginRuntimeFactory.make()
+        let runtime: any PluginRuntime
+        if plugin.manifest.engine == "iduanju" {
+            let stateURL = storeURL.appendingPathComponent("IDuanJuState", isDirectory: true)
+            runtime = IDuanJuRuntime(storageDirectory: stateURL)
+        } else {
+            runtime = PluginRuntimeFactory.make()
+        }
         try await runtime.load(source: source, pluginId: plugin.id)
         runtimes[plugin.id] = runtime
         return runtime
@@ -198,6 +209,12 @@ final class PluginManager: ObservableObject {
     // Convenience wrappers over the plugin API (see plugin-api.d.ts).
 
     func search(_ query: String, on plugin: InstalledPlugin) async throws -> [SearchResult] {
+        if plugin.manifest.engine == "iduanju" {
+            let raw = try await callJSON("search", on: plugin, arguments: [["keyword": query, "page": 1]])
+            return IDuanJuAdapter
+                .items(from: raw, pluginId: plugin.id, kind: plugin.manifest.kinds.first ?? .shortDrama)
+                .map { SearchResult(item: $0, score: 1.0) }
+        }
         let items: [MediaItem] = try await call("search", on: plugin, arguments: [query])
         // Plugins never send pluginId (see MediaItem's decoder); the
         // host stamps it so results keep their provenance.
@@ -209,10 +226,26 @@ final class PluginManager: ObservableObject {
     }
 
     func categories(on plugin: InstalledPlugin) async throws -> [SourceCategory] {
-        try await call("categories", on: plugin)
+        if plugin.manifest.engine == "iduanju" {
+            let raw = try await callJSON("home", on: plugin)
+            return IDuanJuAdapter.categories(from: raw)
+        }
+        return try await call("categories", on: plugin)
     }
 
     func list(category: String, page: Int, on plugin: InstalledPlugin) async throws -> [MediaItem] {
+        if plugin.manifest.engine == "iduanju" {
+            let raw = try await callJSON(
+                "category",
+                on: plugin,
+                arguments: [["id": category, "page": page]]
+            )
+            return IDuanJuAdapter.items(
+                from: raw,
+                pluginId: plugin.id,
+                kind: plugin.manifest.kinds.first ?? .shortDrama
+            )
+        }
         let items: [MediaItem] = try await call("list", on: plugin, arguments: [category, page])
         return items.map { item in
             var item = item
@@ -222,13 +255,24 @@ final class PluginManager: ObservableObject {
     }
 
     func detail(id: String, on plugin: InstalledPlugin) async throws -> MediaItem {
+        if plugin.manifest.engine == "iduanju" {
+            let raw = try await callJSON("detail", on: plugin, arguments: [["id": id]])
+            guard let item = IDuanJuAdapter.detail(from: raw, pluginId: plugin.id, mediaId: id) else {
+                throw PluginError.invalidResponse("插件没有返回详情：\(id)")
+            }
+            return item
+        }
         var item: MediaItem = try await call("detail", on: plugin, arguments: [id])
         item.pluginId = plugin.id
         return item
     }
 
     func episodes(id: String, on plugin: InstalledPlugin) async throws -> [Episode] {
-        try await call("episodes", on: plugin, arguments: [id])
+        if plugin.manifest.engine == "iduanju" {
+            let raw = try await callJSON("detail", on: plugin, arguments: [["id": id]])
+            return IDuanJuAdapter.episodes(from: raw, mediaId: id)
+        }
+        return try await call("episodes", on: plugin, arguments: [id])
     }
 
     func chapters(id: String, on plugin: InstalledPlugin) async throws -> [Chapter] {
@@ -236,6 +280,22 @@ final class PluginManager: ObservableObject {
     }
 
     func playURL(episodeId: String, on plugin: InstalledPlugin) async throws -> URL {
+        if plugin.manifest.engine == "iduanju" {
+            // Episode ids are `seriesId|episodeId` (see IDuanJuAdapter).
+            let parts = episodeId.split(separator: "|", maxSplits: 1).map(String.init)
+            guard parts.count == 2 else {
+                throw PluginError.invalidResponse("i短剧 集器的 episodeId 不是 series|episode 形式")
+            }
+            let raw = try await callJSON(
+                "play",
+                on: plugin,
+                arguments: [["id": parts[0], "episodeId": parts[1]]]
+            )
+            guard let url = IDuanJuAdapter.playURL(from: raw) else {
+                throw PluginError.invalidResponse("插件没有返回播放地址：\(episodeId)")
+            }
+            return url
+        }
         let result: [String: String] = try await call("playUrl", on: plugin, arguments: [episodeId])
         guard let raw = result["url"], let url = URL(string: raw) else {
             throw PluginError.invalidResponse("Plugin did not return a play URL for \(episodeId)")

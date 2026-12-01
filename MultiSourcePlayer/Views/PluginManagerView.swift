@@ -23,6 +23,8 @@ struct PluginManagerView: View {
     @State private var showingURLInstall = false
     @State private var showingSubscriptionSheet = false
     @State private var showingM3UImporter = false
+    @State private var showingIDuanJuSheet = false
+    @State private var iduanjuText = ""
     @State private var subscriptionText = ""
     @State private var urlString = ""
     @State private var manifestText = ""
@@ -77,9 +79,10 @@ struct PluginManagerView: View {
                 }
 
                 Section("订阅导入") {
+                    Button("i短剧插件订阅（subscription.json）…") { showingIDuanJuSheet = true }
                     Button("粘贴订阅 JSON…") { showingSubscriptionSheet = true }
                     Button("导入 M3U 直播列表…") { showingM3UImporter = true }
-                    Text("订阅 JSON 只验证插件清单，不会自动安装插件；每个插件仍需另行安装 .js 源码。M3U 导入的频道保存在本地，在「直播」Tab 查看。本应用不会从网上拉取订阅链接。")
+                    Text("i短剧订阅会下载每个 .idjplugin 并安装，插件跑在独立的兼容运行时里（host.http / host.crypto 等）。本应用自己的订阅 JSON 只验证插件清单，不安装插件；M3U 导入的频道保存在本地，在「直播」Tab 查看。")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -150,6 +153,37 @@ struct PluginManagerView: View {
                     }
                 }
             }
+            .sheet(isPresented: $showingIDuanJuSheet) {
+                NavigationStack {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("粘贴 i短剧 订阅地址（…/subscription.json）或整份订阅 JSON。填地址时会依次下载其中的 .idjplugin 并安装；填 JSON 时插件包需使用绝对地址。")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        TextEditor(text: $iduanjuText)
+                            .font(.system(.body, design: .monospaced))
+                            .border(.secondary)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                        if isInstalling {
+                            ProgressView("正在安装…")
+                        }
+                    }
+                    .padding()
+                    .navigationTitle("i短剧 插件订阅")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .topBarLeading) {
+                            Button("取消") { showingIDuanJuSheet = false }
+                        }
+                        ToolbarItem(placement: .topBarTrailing) {
+                            Button("导入") {
+                                Task { await importIDuanJuSubscription() }
+                            }
+                            .disabled(isInstalling || iduanjuText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        }
+                    }
+                }
+            }
             .alert("从 URL 安装插件", isPresented: $showingURLInstall) {
                 TextField("https://…/main.js", text: $urlString)
                     .textInputAutocapitalization(.never)
@@ -166,6 +200,63 @@ struct PluginManagerView: View {
     }
 
     // MARK: - Subscription / M3U import
+
+    /// Import an i短剧 subscription: either a URL ending in
+    /// `subscription.json` (packages are then downloaded) or the pasted
+    /// document itself (packages must use absolute URLs).
+    @MainActor
+    private func importIDuanJuSubscription() async {
+        let input = iduanjuText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !input.isEmpty, !isInstalling else { return }
+        isInstalling = true
+        defer { isInstalling = false }
+        do {
+            var entries: [IDuanJuSubscriptionEntry] = []
+            var base: URL?
+            if let url = URL(string: input), let scheme = url.scheme, scheme.lowercased().hasPrefix("http") {
+                let (data, _) = try await URLSession.shared.data(from: url)
+                let document = try IDuanJuImporter.parse(data)
+                entries = document.plugins
+                base = url.deletingLastPathComponent()
+            } else {
+                guard let data = input.data(using: .utf8) else {
+                    message = "订阅内容不是文本。"
+                    return
+                }
+                let document = try IDuanJuImporter.parse(data)
+                entries = document.plugins
+                base = nil
+            }
+
+            var installed: [String] = []
+            var failures: [String] = []
+            for entry in entries {
+                do {
+                    let plugin = try await IDuanJuImporter.install(
+                        entry: entry,
+                        base: base,
+                        pluginManager: pluginManager
+                    )
+                    installed.append(plugin.manifest.name)
+                } catch {
+                    failures.append("\(entry.name)：\(error.localizedDescription)")
+                }
+            }
+
+            if installed.isEmpty {
+                message = "i短剧 订阅没有装上任何插件。\n" + failures.prefix(4).joined(separator: "\n")
+            } else {
+                message = "已安装 \(installed.count) 个 i短剧 插件（\(installed.joined(separator: "、"))）"
+                if !failures.isEmpty {
+                    message = (message ?? "") + "\n失败 \(failures.count) 个：" + failures.prefix(4).joined(separator: "\n")
+                }
+                iduanjuText = ""
+                showingIDuanJuSheet = false
+            }
+        } catch {
+            message = "i短剧 订阅导入失败：\(error.localizedDescription)"
+        }
+    }
 
     /// Validate a pasted subscription JSON. Only the manifests are
     /// verified and listed — nothing is installed, because a
