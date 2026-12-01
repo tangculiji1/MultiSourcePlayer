@@ -574,7 +574,7 @@
 			);
 			mainGroup = 100000000000000000000015;
 			packageReferences = (
-				500000000000000000000001 /* XCRemoteSwiftPackageReference "FFmpegKit" */,
+				5000000000000000000000F1 /* XCRemoteSwiftPackageReference "FFmpegKit" */,
 			);
 			productRefGroup = 100000000000000000000007 /* Products */;
 			projectDirPath = "";
@@ -713,7 +713,7 @@
 /* End PBXSourcesBuildPhase section */
 
 /* Begin XCRemoteSwiftPackageReference section */
-		500000000000000000000001 /* XCRemoteSwiftPackageReference "FFmpegKit" */ = {
+		5000000000000000000000F1 /* XCRemoteSwiftPackageReference "FFmpegKit" */ = {
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/kingslay/FFmpegKit.git";
 			requirement = {
@@ -726,42 +726,42 @@
 /* Begin XCSwiftPackageProductDependency section */
 		500000000000000000000001 /* FFmpegKit */ = {
 			isa = XCSwiftPackageProductDependency;
-			package = 500000000000000000000001 /* XCRemoteSwiftPackageReference "FFmpegKit" */;
+			package = 5000000000000000000000F1 /* XCRemoteSwiftPackageReference "FFmpegKit" */;
 			productName = FFmpegKit;
 		};
 		500000000000000000000002 /* Libavcodec */ = {
 			isa = XCSwiftPackageProductDependency;
-			package = 500000000000000000000001 /* XCRemoteSwiftPackageReference "FFmpegKit" */;
+			package = 5000000000000000000000F1 /* XCRemoteSwiftPackageReference "FFmpegKit" */;
 			productName = Libavcodec;
 		};
 		500000000000000000000003 /* Libavdevice */ = {
 			isa = XCSwiftPackageProductDependency;
-			package = 500000000000000000000001 /* XCRemoteSwiftPackageReference "FFmpegKit" */;
+			package = 5000000000000000000000F1 /* XCRemoteSwiftPackageReference "FFmpegKit" */;
 			productName = Libavdevice;
 		};
 		500000000000000000000004 /* Libavfilter */ = {
 			isa = XCSwiftPackageProductDependency;
-			package = 500000000000000000000001 /* XCRemoteSwiftPackageReference "FFmpegKit" */;
+			package = 5000000000000000000000F1 /* XCRemoteSwiftPackageReference "FFmpegKit" */;
 			productName = Libavfilter;
 		};
 		500000000000000000000005 /* Libavformat */ = {
 			isa = XCSwiftPackageProductDependency;
-			package = 500000000000000000000001 /* XCRemoteSwiftPackageReference "FFmpegKit" */;
+			package = 5000000000000000000000F1 /* XCRemoteSwiftPackageReference "FFmpegKit" */;
 			productName = Libavformat;
 		};
 		500000000000000000000006 /* Libavutil */ = {
 			isa = XCSwiftPackageProductDependency;
-			package = 500000000000000000000001 /* XCRemoteSwiftPackageReference "FFmpegKit" */;
+			package = 5000000000000000000000F1 /* XCRemoteSwiftPackageReference "FFmpegKit" */;
 			productName = Libavutil;
 		};
 		500000000000000000000007 /* Libswresample */ = {
 			isa = XCSwiftPackageProductDependency;
-			package = 500000000000000000000001 /* XCRemoteSwiftPackageReference "FFmpegKit" */;
+			package = 5000000000000000000000F1 /* XCRemoteSwiftPackageReference "FFmpegKit" */;
 			productName = Libswresample;
 		};
 		500000000000000000000008 /* Libswscale */ = {
 			isa = XCSwiftPackageProductDependency;
-			package = 500000000000000000000001 /* XCRemoteSwiftPackageReference "FFmpegKit" */;
+			package = 5000000000000000000000F1 /* XCRemoteSwiftPackageReference "FFmpegKit" */;
 			productName = Libswscale;
 		};
 /* End XCSwiftPackageProductDependency section */
