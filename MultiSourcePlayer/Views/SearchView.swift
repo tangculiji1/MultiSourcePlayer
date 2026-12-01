@@ -11,6 +11,7 @@ import SwiftUI
 
 struct SearchView: View {
     @EnvironmentObject private var pluginManager: PluginManager
+    @EnvironmentObject private var tvBoxManager: TVBoxManager
     @StateObject private var searchService = SearchService()
 
     @State private var query = ""
@@ -82,7 +83,7 @@ struct SearchView: View {
                 if newValue.isEmpty { searchService.clear() }
             }
             .task {
-                searchService.bind(to: pluginManager)
+                searchService.bind(to: pluginManager, tvBoxManager: tvBoxManager)
             }
             .navigationDestination(item: $selected) { item in
                 switch item.kind {
@@ -122,7 +123,7 @@ struct SearchView: View {
                                 Circle()
                                     .fill(color(for: progress.state))
                                     .frame(width: 6, height: 6)
-                                Text("\(pluginId) \(stateText(progress.state)) · \(progress.resultCount)")
+                                Text("\(displayName(for: pluginId)) \(stateText(progress.state)) · \(progress.resultCount)")
                                     .font(.system(size: 11, design: .rounded))
                                     .foregroundStyle(.primary.opacity(0.7))
                                     .lineLimit(1)
@@ -166,6 +167,16 @@ struct SearchView: View {
             }
             .padding(.horizontal, DSLayout.gutter)
         }
+    }
+
+    /// Search progress keys are plugin ids or `tvbox:<configId>`; show a
+    /// human name for both instead of the raw key.
+    private func displayName(for sourceId: String) -> String {
+        if sourceId.hasPrefix("tvbox:") {
+            let configId = String(sourceId.dropFirst("tvbox:".count))
+            return tvBoxManager.configs.first(where: { $0.id == configId })?.name ?? "TVBox"
+        }
+        return pluginManager.plugins.first(where: { $0.id == sourceId })?.manifest.name ?? sourceId
     }
 
     private func color(for state: SearchSourceState) -> Color {

@@ -42,6 +42,10 @@ struct TVBoxConfig: Codable, Hashable, Identifiable {
     var isEnabled: Bool
     var lastLatencyMs: Double?
     var lastTestedAt: Date?
+    /// `ext` field from a TVBox config `sites` entry, kept verbatim so a
+    /// site that needs extra parameters still round-trips. Optional, so
+    /// configs saved before this field existed still decode.
+    var ext: String?
 
     init(
         id: String = UUID().uuidString,
@@ -50,7 +54,8 @@ struct TVBoxConfig: Codable, Hashable, Identifiable {
         apiURL: URL,
         isEnabled: Bool = true,
         lastLatencyMs: Double? = nil,
-        lastTestedAt: Date? = nil
+        lastTestedAt: Date? = nil,
+        ext: String? = nil
     ) {
         self.id = id
         self.name = name
@@ -59,5 +64,6 @@ struct TVBoxConfig: Codable, Hashable, Identifiable {
         self.isEnabled = isEnabled
         self.lastLatencyMs = lastLatencyMs
         self.lastTestedAt = lastTestedAt
+        self.ext = ext
     }
 }

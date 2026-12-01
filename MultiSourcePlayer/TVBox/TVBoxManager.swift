@@ -115,3 +115,434 @@ final class TVBoxManager: ObservableObject {
         }
     }
 }
+
+// MARK: - Site model + import
+
+/// One cinema site parsed out of a TVBox config (`sites[i]`).
+struct TVBoxSite: Hashable {
+    var name: String
+    var api: URL
+    var searchable: Bool
+    var ext: String?
+
+    var host: String { api.host ?? api.absoluteString }
+}
+
+enum TVBoxImportError: LocalizedError {
+    case empty
+    case noSites(String)
+
+    var errorDescription: String? {
+        switch self {
+        case .empty:
+            return "内容是空的。"
+        case .noSites(let detail):
+            return detail.isEmpty ? "配置里没有可用的影视站点。" : detail
+        }
+    }
+}
+
+/// Parses the many shapes a TVBox config is shared in: a full config
+/// JSON (`{"sites":[…]}`), a bare `sites` array, a single site object,
+/// a `{"urls":[…]}` shortcut list, a base64 blob of any of those, or a
+/// plain CMS API URL. Sideline entries (`type` other than 0/1, or no
+/// `api`) are dropped — this app only speaks the MacCMS JSON API.
+enum TVBoxConfigParser {
+    static func sites(from raw: String) throws -> [TVBoxSite] {
+        var text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { throw TVBoxImportError.empty }
+
+        // Share text often carries a ";md5;" / ";key;" tail after the URL.
+        if let semi = text.firstIndex(of: ";") {
+            let head = String(text[text.startIndex..<semi])
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            if head.lowercased().hasPrefix("http") { text = head }
+        }
+
+        if let decoded = base64Decoded(text) { text = decoded }
+
+        // A single API URL pasted on its own.
+        if !text.hasPrefix("{"), !text.hasPrefix("["),
+           let url = normalizedURL(text), isHTTP(url) {
+            return [TVBoxSite(name: url.host ?? "自定义站点", api: url, searchable: true, ext: nil)]
+        }
+
+        guard let data = text.data(using: .utf8),
+              let object = try? JSONSerialization.jsonObject(with: data) else {
+            throw TVBoxImportError.noSites("不是可识别的 JSON 或链接。")
+        }
+
+        let found = sites(fromJSON: object)
+        guard !found.isEmpty else {
+            throw TVBoxImportError.noSites("解析到 JSON，但其中没有 type 为 0/1 的影视站点。")
+        }
+        return deduped(found)
+    }
+
+    // MARK: JSON shapes
+
+    private static func sites(fromJSON object: Any) -> [TVBoxSite] {
+        if let dict = object as? [String: Any] {
+            if let arr = dict["sites"] as? [[String: Any]] {
+                return arr.compactMap(site(from:))
+            }
+            if let arr = dict["urls"] as? [[String: Any]] {
+                return arr.compactMap(shortcutSite(from:))
+            }
+            if dict["api"] != nil || dict["url"] != nil {
+                return [site(from: dict)].compactMap { $0 }
+            }
+            if let list = dict["list"] as? [[String: Any]] {
+                return list.compactMap(site(from:))
+            }
+        }
+        if let arr = object as? [[String: Any]] {
+            return arr.compactMap(site(from:))
+        }
+        return []
+    }
+
+    private static func shortcutSite(from dict: [String: Any]) -> TVBoxSite? {
+        let apiString = (dict["url"] as? String) ?? (dict["api"] as? String) ?? ""
+        guard let url = normalizedURL(apiString), isHTTP(url) else { return nil }
+        let name = (dict["name"] as? String) ?? (dict["key"] as? String) ?? (url.host ?? "站点")
+        return TVBoxSite(name: name, api: url, searchable: true, ext: nil)
+    }
+
+    private static func site(from dict: [String: Any]) -> TVBoxSite? {
+        let apiString = (dict["api"] as? String) ?? ""
+        guard let url = normalizedURL(apiString), isHTTP(url) else { return nil }
+        // type 0 / 1 are MacCMS cinema sites; 3 and 4 are live/misc.
+        if let type = (dict["type"] as? NSNumber)?.intValue, !(type == 0 || type == 1) {
+            return nil
+        }
+        let name = (dict["name"] as? String) ?? (dict["key"] as? String) ?? (url.host ?? "站点")
+        let searchable = ((dict["searchable"] as? NSNumber)?.intValue ?? 1) != 0
+        var ext: String?
+        if let extString = dict["ext"] as? String {
+            ext = extString.isEmpty ? nil : extString
+        } else if let extObject = dict["ext"],
+                  let data = try? JSONSerialization.data(withJSONObject: extObject),
+                  let json = String(data: data, encoding: .utf8) {
+            ext = json
+        }
+        return TVBoxSite(name: name, api: url, searchable: searchable, ext: ext)
+    }
+
+    private static func deduped(_ sites: [TVBoxSite]) -> [TVBoxSite] {
+        var seen = Set<String>()
+        return sites.filter { seen.insert($0.api.absoluteString.lowercased()).inserted }
+    }
+
+    // MARK: Helpers
+
+    /// Base64 payloads are common in shared configs: decode once when the
+    /// blob looks like base64 and yields JSON or a URL.
+    private static func base64Decoded(_ text: String) -> String? {
+        let compact = text.filter { !$0.isWhitespace }
+        guard compact.count > 32, compact.allSatisfy({ $0.isLetter || $0.isNumber || "+/=".contains($0) }),
+              let data = Data(base64Encoded: compact),
+              let decoded = String(data: data, encoding: .utf8) else { return nil }
+        let trimmed = decoded.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.hasPrefix("{") || trimmed.hasPrefix("[")
+                || trimmed.lowercased().hasPrefix("http") else { return nil }
+        return trimmed
+    }
+
+    static func normalizedURL(_ raw: String) -> URL? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        if trimmed.lowercased().hasPrefix("http://") || trimmed.lowercased().hasPrefix("https://") {
+            return URL(string: trimmed)
+        }
+        if trimmed.contains("://") { return nil }
+        return URL(string: "https://" + trimmed)
+    }
+
+    static func isHTTP(_ url: URL) -> Bool {
+        guard let scheme = url.scheme?.lowercased() else { return false }
+        return (scheme == "http" || scheme == "https") && url.host != nil
+    }
+}
+
+// MARK: - Import into the manager
+
+extension TVBoxManager {
+    /// Import any shared config text. Existing sites with the same API
+    /// are skipped, so re-importing the same list is harmless.
+    /// Returns how many sources were added.
+    @discardableResult
+    func importSites(text: String) throws -> Int {
+        let sites = try TVBoxConfigParser.sites(from: text)
+        return addSites(sites)
+    }
+
+    /// Fetch a config share link, then import it. Base64 payloads are
+    /// handled by the parser.
+    @discardableResult
+    func importSites(from url: URL) async throws -> Int {
+        var request = URLRequest(url: url, timeoutInterval: 20)
+        request.setValue(TVBoxCMSClient.userAgent, forHTTPHeaderField: "User-Agent")
+        let (data, response) = try await URLSession.shared.data(for: request)
+        if let http = response as? HTTPURLResponse, !(200..<400).contains(http.statusCode) {
+            throw TVBoxImportError.noSites("订阅地址返回 HTTP \(http.statusCode)。")
+        }
+        guard let text = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1) else {
+            throw TVBoxImportError.noSites("订阅内容不是文本。")
+        }
+        return try importSites(text: text)
+    }
+
+    @discardableResult
+    func addSites(_ sites: [TVBoxSite]) -> Int {
+        var added = 0
+        for site in sites {
+            let existing = configs.contains { config in
+                config.apiURL.absoluteString.lowercased() == site.api.absoluteString.lowercased()
+            }
+            if existing { continue }
+            add(TVBoxConfig(name: site.name, kind: .cms, apiURL: site.api, ext: site.ext))
+            added += 1
+        }
+        return added
+    }
+
+    func removeAll() {
+        configs.removeAll()
+        save()
+    }
+}
+
+// MARK: - MacCMS client
+
+/// Speaks the MacCMS / 苹果CMS JSON API that every TVBox cinema site
+/// exposes: `?ac=list`, `?ac=detail&t=`, `?ac=detail&wd=`, `?ac=detail&ids=`.
+/// Only direct http(s) play links are kept — magnet/ed2k lines, page
+/// links that need a site-specific parser, and JS plugins are skipped.
+enum TVBoxCMSClient {
+    /// Many sites gate on the TVBox UA; okhttp is the safest default.
+    static let userAgent = "okhttp/3.12.0"
+
+    enum Failure: LocalizedError {
+        case badStatus(Int)
+        case notJSON
+
+        var errorDescription: String? {
+            switch self {
+            case .badStatus(let code): return "HTTP \(code)"
+            case .notJSON: return "返回的不是 JSON"
+            }
+        }
+    }
+
+    // MARK: Search
+
+    static func search(site: TVBoxSite, query: String, configId: String) async -> [MediaItem] {
+        let modes: [[String: String]] = [
+            ["ac": "detail", "wd": query],
+            ["wd": query],
+            ["ac": "videolist", "wd": query],
+            ["ac": "list", "wd": query],
+        ]
+        for mode in modes {
+            guard let url = endpoint(site.api, extra: mode),
+                  let object = try? await fetchJSON(url) else { continue }
+            let items = mediaItems(from: object, configId: configId, limit: 40)
+            if !items.isEmpty { return items }
+        }
+        return []
+    }
+
+    // MARK: Latest (browse without a query)
+
+    static func latest(site: TVBoxSite, configId: String, limit: Int = 24) async -> [MediaItem] {
+        for mode in [["ac": "detail", "pg": "1"], ["ac": "videolist", "pg": "1"]] {
+            guard let url = endpoint(site.api, extra: mode),
+                  let object = try? await fetchJSON(url) else { continue }
+            let items = mediaItems(from: object, configId: configId, limit: limit)
+            if !items.isEmpty { return items }
+        }
+        return []
+    }
+
+    // MARK: Detail → episodes
+
+    static func episodes(site: TVBoxSite, vodId: String, configId: String) async -> [Episode] {
+        guard let url = endpoint(site.api, extra: ["ac": "detail", "ids": vodId]),
+              let object = try? await fetchJSON(url),
+              let vod = itemDicts(from: object).first else { return [] }
+
+        let paths = splitList(string(vod["vod_play_url"]))
+        var episodes: [Episode] = []
+        for (lineIndex, line) in paths.enumerated() {
+            for segment in line.components(separatedBy: "#") {
+                let trimmed = segment.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !trimmed.isEmpty else { continue }
+                let bits = trimmed.components(separatedBy: "$")
+                guard bits.count >= 2 else { continue }
+                let name = bits[0].trimmingCharacters(in: .whitespacesAndNewlines)
+                let link = bits[1...].joined(separator: "$").trimmingCharacters(in: .whitespacesAndNewlines)
+                guard let playURL = TVBoxConfigParser.normalizedURL(link),
+                      TVBoxConfigParser.isHTTP(playURL) else { continue }
+                let index = episodes.count
+                episodes.append(Episode(
+                    id: "\(vodId)#\(lineIndex)#\(index)",
+                    mediaId: vodId,
+                    index: index,
+                    title: name.isEmpty ? "第 \(index + 1) 集" : name,
+                    playURL: playURL
+                ))
+            }
+        }
+        return episodes
+    }
+
+    // MARK: HTTP
+
+    static func endpoint(_ api: URL, extra: [String: String]) -> URL? {
+        guard var components = URLComponents(url: api, resolvingAgainstBaseURL: false) else { return nil }
+        var items = components.queryItems ?? []
+        for (key, value) in extra {
+            items.removeAll { $0.name == key }
+            items.append(URLQueryItem(name: key, value: value))
+        }
+        components.queryItems = items
+        return components.url
+    }
+
+    static func fetchJSON(_ url: URL) async throws -> Any {
+        var request = URLRequest(url: url, timeoutInterval: 15)
+        request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
+        request.setValue("application/json, text/plain, */*", forHTTPHeaderField: "Accept")
+        let (data, response) = try await URLSession.shared.data(for: request)
+        if let http = response as? HTTPURLResponse, !(200..<400).contains(http.statusCode) {
+            throw Failure.badStatus(http.statusCode)
+        }
+        guard let object = try? JSONSerialization.jsonObject(with: data) else {
+            throw Failure.notJSON
+        }
+        return object
+    }
+
+    // MARK: Mapping
+
+    static func itemDicts(from object: Any) -> [[String: Any]] {
+        if let dict = object as? [String: Any] {
+            if let list = dict["list"] as? [[String: Any]] { return list }
+            if let data = dict["data"] as? [String: Any],
+               let list = data["list"] as? [[String: Any]] { return list }
+        }
+        if let list = object as? [[String: Any]] { return list }
+        return []
+    }
+
+    static func mediaItems(from object: Any, configId: String, limit: Int) -> [MediaItem] {
+        var out: [MediaItem] = []
+        for vod in itemDicts(from: object) {
+            guard out.count < limit, let item = mediaItem(from: vod, configId: configId) else { continue }
+            out.append(item)
+        }
+        return out
+    }
+
+    static func mediaItem(from vod: [String: Any], configId: String) -> MediaItem? {
+        guard let vodId = string(vod["vod_id"]), !vodId.isEmpty,
+              let title = string(vod["vod_name"]), !title.isEmpty else { return nil }
+
+        var cover: URL?
+        if let pic = string(vod["vod_pic"]), !pic.isEmpty {
+            cover = TVBoxConfigParser.normalizedURL(pic)
+        }
+
+        var tags: [String] = []
+        for key in ["vod_class", "vod_area", "vod_lang", "vod_year"] {
+            if let value = string(vod[key]), !value.isEmpty, !tags.contains(value) {
+                tags.append(value)
+            }
+        }
+
+        let summary = string(vod["vod_content"]).map(stripHTML)
+        let rating = double(vod["vod_score"])
+        let episodeCount = int(vod["vod_total"])
+            ?? string(vod["vod_remarks"]).flatMap(firstInteger)
+
+        return MediaItem(
+            id: vodId,
+            pluginId: "tvbox:\(configId)",
+            kind: .video,
+            title: title,
+            author: string(vod["vod_director"]),
+            coverURL: cover,
+            description: summary?.isEmpty == false ? summary : nil,
+            tags: tags,
+            rating: rating,
+            episodeCount: episodeCount,
+            updatedAt: date(string(vod["vod_time"]))
+        )
+    }
+
+    // MARK: Small conversions
+
+    static func string(_ value: Any?) -> String? {
+        switch value {
+        case let text as String:
+            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.isEmpty ? nil : trimmed
+        case let number as NSNumber:
+            return number.stringValue
+        default:
+            return nil
+        }
+    }
+
+    static func int(_ value: Any?) -> Int? {
+        switch value {
+        case let number as NSNumber: return number.intValue
+        case let text as String: return Int(text.trimmingCharacters(in: .whitespacesAndNewlines))
+        default: return nil
+        }
+    }
+
+    static func double(_ value: Any?) -> Double? {
+        switch value {
+        case let number as NSNumber: return number.doubleValue
+        case let text as String: return Double(text)
+        default: return nil
+        }
+    }
+
+    static func splitList(_ raw: String?) -> [String] {
+        guard let raw, !raw.isEmpty else { return [] }
+        return raw.components(separatedBy: "$$$")
+    }
+
+    static func stripHTML(_ raw: String) -> String {
+        var out = ""
+        var inside = false
+        for character in raw {
+            if character == "<" { inside = true; continue }
+            if character == ">" { inside = false; continue }
+            if !inside { out.append(character) }
+        }
+        return out.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    static func firstInteger(_ raw: String) -> Int? {
+        var digits = ""
+        for character in raw {
+            if character.isNumber { digits.append(character) }
+            else if !digits.isEmpty { break }
+        }
+        return Int(digits)
+    }
+
+    static func date(_ raw: String?) -> Date? {
+        guard let raw else { return nil }
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd HH:mm:ss"
+        if let date = formatter.date(from: raw) { return date }
+        formatter.dateFormat = "yyyy-MM-dd"
+        return formatter.date(from: raw)
+    }
+}

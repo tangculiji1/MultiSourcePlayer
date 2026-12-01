@@ -13,6 +13,7 @@ import SwiftUI
 struct VideoBrowserView: View {
     @EnvironmentObject private var pluginManager: PluginManager
     @EnvironmentObject private var mediaStore: MediaStore
+    @EnvironmentObject private var tvBoxManager: TVBoxManager
     @StateObject private var listing = ListingService()
 
     @State private var selected: MediaItem?
@@ -20,6 +21,7 @@ struct VideoBrowserView: View {
     @State private var selectedCategory = "all"
     @State private var selectedGenre = "全部"
     @State private var sortOrder: HomeSortOrder = .newest
+    @State private var tvBoxItems: [MediaItem] = []
 
     private var filteredLibrary: [MediaItem] {
         sortItems(filterByGenre(PublicDomainLibrary.videos))
@@ -65,6 +67,10 @@ struct VideoBrowserView: View {
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: DSLayout.sectionSpacing) {
                     publicDomainRail
+
+                    if !tvBoxItems.isEmpty {
+                        tvBoxRail
+                    }
 
                     if !categories.isEmpty {
                         categoryPicker
@@ -126,6 +132,29 @@ struct VideoBrowserView: View {
                     .padding(.horizontal, DSLayout.gutter)
             }
             GenreChipRowView(genres: PublicDomainLibrary.genres, selected: $selectedGenre)
+        }
+    }
+
+    /// Titles pulled straight from the user's TVBox cinema sites, newest first.
+    private var tvBoxRail: some View {
+        VStack(alignment: .leading, spacing: DSLayout.headerSpacing) {
+            SectionHeaderView(title: "TVBox 最新")
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: DSLayout.cardSpacing) {
+                    ForEach(tvBoxItems) { item in
+                        Button { selected = item } label: {
+                            PosterCardView(
+                                item: item,
+                                width: 110,
+                                height: 156,
+                                progress: mediaStore.progressFraction(for: item.id)
+                            )
+                        }
+                        .buttonStyle(LiftButtonStyle())
+                    }
+                }
+                .padding(.horizontal, DSLayout.gutter)
+            }
         }
     }
 
@@ -213,6 +242,16 @@ struct VideoBrowserView: View {
             all.append(contentsOf: (try? await pluginManager.categories(on: plugin)) ?? [])
         }
         categories = all
+
+        // TVBox cinema sites: ask each enabled site for its front page so
+        // the wall has content without needing a search first.
+        var latest: [MediaItem] = []
+        for config in tvBoxManager.configs.filter({ $0.isEnabled }).prefix(4) {
+            let site = TVBoxSite(name: config.name, api: config.apiURL, searchable: true, ext: config.ext)
+            latest += await TVBoxCMSClient.latest(site: site, configId: config.id, limit: 12)
+        }
+        var seen = Set<String>()
+        tvBoxItems = latest.filter { seen.insert($0.pluginId + "/" + $0.id).inserted }
     }
 }
 
@@ -227,6 +266,7 @@ struct VideoDetailView: View {
     @EnvironmentObject private var pluginManager: PluginManager
     @EnvironmentObject private var mediaStore: MediaStore
     @EnvironmentObject private var downloadManager: DownloadManager
+    @EnvironmentObject private var tvBoxManager: TVBoxManager
     @State private var episodes: [Episode] = []
     @State private var playing: Episode?
     @State private var playingOfflineURL: URL?
@@ -601,6 +641,21 @@ struct VideoDetailView: View {
         // straight from the library.
         if item.pluginId == PublicDomainLibrary.pluginId {
             episodes = PublicDomainLibrary.episodes(for: item.id)
+            return
+        }
+        // TVBox items are addressed as `tvbox:<configId>`; the site id
+        // is the MediaItem id, so detail is one MacCMS call.
+        if item.pluginId.hasPrefix("tvbox:") {
+            let configId = String(item.pluginId.dropFirst("tvbox:".count))
+            guard let config = tvBoxManager.configs.first(where: { $0.id == configId }) else {
+                errorMessage = "提供该内容的 TVBox 源已被删除。"
+                return
+            }
+            let site = TVBoxSite(name: config.name, api: config.apiURL, searchable: true, ext: config.ext)
+            episodes = await TVBoxCMSClient.episodes(site: site, vodId: item.id, configId: configId)
+            if episodes.isEmpty {
+                errorMessage = "该源没有返回可直接播放的地址（可能是需要解析器的线路）。"
+            }
             return
         }
         guard let plugin = pluginManager.enabledPlugins.first(where: { $0.id == item.pluginId }) else {

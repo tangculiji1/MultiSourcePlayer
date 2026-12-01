@@ -755,7 +755,7 @@ struct InfoCardView: View {
 struct IconTileView: View {
     var icon: String
     var title: String
-    var detail: String?
+    var detail: String? = nil
     var tint: Color = Palette.cyan
 
     var body: some View {
@@ -786,7 +786,7 @@ struct IconTileView: View {
 /// A labelled row inside a settings-style glass panel.
 struct GlassRowView<Content: View>: View {
     var title: String
-    var subtitle: String?
+    var subtitle: String? = nil
     @ViewBuilder var content: Content
 
     var body: some View {

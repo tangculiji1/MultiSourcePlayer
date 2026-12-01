@@ -62,6 +62,7 @@ final class SearchService: ObservableObject {
     @Published private(set) var reachable: [String: Bool] = [:]
 
     private var pluginManager: PluginManager?
+    private var tvBoxManager: TVBoxManager?
     private var searchTask: Task<Void, Never>?
     private var searchGeneration = 0
 
@@ -69,9 +70,10 @@ final class SearchService: ObservableObject {
         self.pluginManager = pluginManager
     }
 
-    /// Bind to the app's shared PluginManager (see ListingService).
-    func bind(to manager: PluginManager) {
+    /// Bind to the app's shared managers (see ListingService).
+    func bind(to manager: PluginManager, tvBoxManager: TVBoxManager? = nil) {
         pluginManager = manager
+        self.tvBoxManager = tvBoxManager
     }
 
     /// Cancel the in-flight search, if any.
@@ -107,11 +109,16 @@ final class SearchService: ObservableObject {
         defer { isSearching = false }
 
         let plugins = pluginManager.enabledPlugins
+        let tvBoxes = tvBoxManager?.configs.filter { $0.isEnabled } ?? []
         perSourceProgress = Dictionary(
             uniqueKeysWithValues: plugins.map {
                 ($0.id, SearchSourceProgress(pluginId: $0.id, state: .searching, resultCount: 0))
             }
         )
+        for config in tvBoxes {
+            perSourceProgress["tvbox:\(config.id)"] = SearchSourceProgress(
+                pluginId: "tvbox:\(config.id)", state: .searching, resultCount: 0)
+        }
 
         let merged: [SearchResult]
         do {
@@ -127,6 +134,21 @@ final class SearchService: ObservableObject {
                         } catch {
                             return (plugin.id, .failure(error))
                         }
+                    }
+                }
+                // TVBox cinema sites speak MacCMS directly, so they are
+                // queried in the same pass and merged into the same list.
+                for config in tvBoxes {
+                    let site = TVBoxSite(
+                        name: config.name,
+                        api: config.apiURL,
+                        searchable: true,
+                        ext: config.ext
+                    )
+                    group.addTask {
+                        let items = await TVBoxCMSClient.search(
+                            site: site, query: trimmed, configId: config.id)
+                        return ("tvbox:\(config.id)", .success(items.map { SearchResult(item: $0, score: 0.8) }))
                     }
                 }
                 var all: [SearchResult] = []
