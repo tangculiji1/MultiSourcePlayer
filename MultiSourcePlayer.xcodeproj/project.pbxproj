@@ -37,6 +37,14 @@
 		30000000000000000000001A /* dtoa.c in Sources */ = {isa = PBXBuildFile; fileRef = 20000000000000000000001D /* dtoa.c */; };
 		30000000000000000000001B /* cutils.c in Sources */ = {isa = PBXBuildFile; fileRef = 20000000000000000000001E /* cutils.c */; };
 		30000000000000000000001C /* msp_quickjs_bridge.c in Sources */ = {isa = PBXBuildFile; fileRef = 20000000000000000000001F /* msp_quickjs_bridge.c */; };
+		500100000000000000000001 /* FFmpegKit in Frameworks */ = {isa = PBXBuildFile; productRef = 500000000000000000000001 /* FFmpegKit */; };
+		500100000000000000000002 /* Libavcodec in Frameworks */ = {isa = PBXBuildFile; productRef = 500000000000000000000002 /* Libavcodec */; };
+		500100000000000000000003 /* Libavdevice in Frameworks */ = {isa = PBXBuildFile; productRef = 500000000000000000000003 /* Libavdevice */; };
+		500100000000000000000004 /* Libavfilter in Frameworks */ = {isa = PBXBuildFile; productRef = 500000000000000000000004 /* Libavfilter */; };
+		500100000000000000000005 /* Libavformat in Frameworks */ = {isa = PBXBuildFile; productRef = 500000000000000000000005 /* Libavformat */; };
+		500100000000000000000006 /* Libavutil in Frameworks */ = {isa = PBXBuildFile; productRef = 500000000000000000000006 /* Libavutil */; };
+		500100000000000000000007 /* Libswresample in Frameworks */ = {isa = PBXBuildFile; productRef = 500000000000000000000007 /* Libswresample */; };
+		500100000000000000000008 /* Libswscale in Frameworks */ = {isa = PBXBuildFile; productRef = 500000000000000000000008 /* Libswscale */; };
 /* End PBXBuildFile section */		30000000000000000000001D /* PluginSubscription.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20000000000000000000002C /* PluginSubscription.swift */; };
 		30000000000000000000001E /* M3UParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20000000000000000000002D /* M3UParser.swift */; };
 		30000000000000000000001F /* TVBoxConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20000000000000000000002E /* TVBoxConfig.swift */; };
@@ -58,6 +66,64 @@
 		30000000000000000000002F /* DownloadManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20000000000000000000003E /* DownloadManager.swift */; };
 
 
+		400100000000000000000000 /* AudioPlayerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 400000000000000000000000 /* AudioPlayerView.swift */; };
+		400100000000000000000001 /* KSAVPlayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 400000000000000000000001 /* KSAVPlayer.swift */; };
+		400100000000000000000002 /* KSOptions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 400000000000000000000002 /* KSOptions.swift */; };
+		400100000000000000000003 /* KSPictureInPictureController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 400000000000000000000003 /* KSPictureInPictureController.swift */; };
+		400100000000000000000004 /* KSPlayerLayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 400000000000000000000004 /* KSPlayerLayer.swift */; };
+		400100000000000000000005 /* KSVideoPlayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 400000000000000000000005 /* KSVideoPlayer.swift */; };
+		400100000000000000000006 /* MediaPlayerProtocol.swift in Sources */ = {isa = PBXBuildFile; fileRef = 400000000000000000000006 /* MediaPlayerProtocol.swift */; };
+		400100000000000000000007 /* PlayerDefines.swift in Sources */ = {isa = PBXBuildFile; fileRef = 400000000000000000000007 /* PlayerDefines.swift */; };
+		400100000000000000000008 /* AppKitExtend.swift in Sources */ = {isa = PBXBuildFile; fileRef = 400000000000000000000008 /* AppKitExtend.swift */; };
+		400100000000000000000009 /* PlayerToolBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = 400000000000000000000009 /* PlayerToolBar.swift */; };
+		40010000000000000000000a /* PlayerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 40000000000000000000000a /* PlayerView.swift */; };
+		40010000000000000000000b /* UIKitExtend.swift in Sources */ = {isa = PBXBuildFile; fileRef = 40000000000000000000000b /* UIKitExtend.swift */; };
+		40010000000000000000000c /* Utility.swift in Sources */ = {isa = PBXBuildFile; fileRef = 40000000000000000000000c /* Utility.swift */; };
+		40010000000000000000000d /* UXKit.swift in Sources */ = {isa = PBXBuildFile; fileRef = 40000000000000000000000d /* UXKit.swift */; };
+		40010000000000000000000e /* AudioEnginePlayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 40000000000000000000000e /* AudioEnginePlayer.swift */; };
+		40010000000000000000000f /* AudioGraphPlayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 40000000000000000000000f /* AudioGraphPlayer.swift */; };
+		400100000000000000000010 /* AudioRendererPlayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 400000000000000000000010 /* AudioRendererPlayer.swift */; };
+		400100000000000000000011 /* AudioUnitPlayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 400000000000000000000011 /* AudioUnitPlayer.swift */; };
+		400100000000000000000012 /* AVFFmpegExtension.swift in Sources */ = {isa = PBXBuildFile; fileRef = 400000000000000000000012 /* AVFFmpegExtension.swift */; };
+		400100000000000000000013 /* AVFoundationExtension.swift in Sources */ = {isa = PBXBuildFile; fileRef = 400000000000000000000013 /* AVFoundationExtension.swift */; };
+		400100000000000000000014 /* CircularBuffer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 400000000000000000000014 /* CircularBuffer.swift */; };
+		400100000000000000000015 /* EmbedDataSouce.swift in Sources */ = {isa = PBXBuildFile; fileRef = 400000000000000000000015 /* EmbedDataSouce.swift */; };
+		400100000000000000000016 /* FFmpegAssetTrack.swift in Sources */ = {isa = PBXBuildFile; fileRef = 400000000000000000000016 /* FFmpegAssetTrack.swift */; };
+		400100000000000000000017 /* FFmpegDecode.swift in Sources */ = {isa = PBXBuildFile; fileRef = 400000000000000000000017 /* FFmpegDecode.swift */; };
+		400100000000000000000018 /* Filter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 400000000000000000000018 /* Filter.swift */; };
+		400100000000000000000019 /* KSMEPlayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 400000000000000000000019 /* KSMEPlayer.swift */; };
+		40010000000000000000001a /* MEPlayerItem.swift in Sources */ = {isa = PBXBuildFile; fileRef = 40000000000000000000001a /* MEPlayerItem.swift */; };
+		40010000000000000000001b /* MEPlayerItemTrack.swift in Sources */ = {isa = PBXBuildFile; fileRef = 40000000000000000000001b /* MEPlayerItemTrack.swift */; };
+		40010000000000000000001c /* MetalPlayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 40000000000000000000001c /* MetalPlayView.swift */; };
+		40010000000000000000001d /* Model.swift in Sources */ = {isa = PBXBuildFile; fileRef = 40000000000000000000001d /* Model.swift */; };
+		40010000000000000000001e /* Resample.swift in Sources */ = {isa = PBXBuildFile; fileRef = 40000000000000000000001e /* Resample.swift */; };
+		40010000000000000000001f /* SubtitleDecode.swift in Sources */ = {isa = PBXBuildFile; fileRef = 40000000000000000000001f /* SubtitleDecode.swift */; };
+		400100000000000000000020 /* ThumbnailController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 400000000000000000000020 /* ThumbnailController.swift */; };
+		400100000000000000000021 /* VideoToolboxDecode.swift in Sources */ = {isa = PBXBuildFile; fileRef = 400000000000000000000021 /* VideoToolboxDecode.swift */; };
+		400100000000000000000022 /* DisplayModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 400000000000000000000022 /* DisplayModel.swift */; };
+		400100000000000000000023 /* MetalRender.swift in Sources */ = {isa = PBXBuildFile; fileRef = 400000000000000000000023 /* MetalRender.swift */; };
+		400100000000000000000024 /* MotionSensor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 400000000000000000000024 /* MotionSensor.swift */; };
+		400100000000000000000025 /* PixelBufferProtocol.swift in Sources */ = {isa = PBXBuildFile; fileRef = 400000000000000000000025 /* PixelBufferProtocol.swift */; };
+		400100000000000000000026 /* Shaders.metal in Sources */ = {isa = PBXBuildFile; fileRef = 400000000000000000000026 /* Shaders.metal */; };
+		400100000000000000000027 /* Transforms.swift in Sources */ = {isa = PBXBuildFile; fileRef = 400000000000000000000027 /* Transforms.swift */; };
+		400100000000000000000028 /* AudioRecognize.swift in Sources */ = {isa = PBXBuildFile; fileRef = 400000000000000000000028 /* AudioRecognize.swift */; };
+		400100000000000000000029 /* KSParseProtocol.swift in Sources */ = {isa = PBXBuildFile; fileRef = 400000000000000000000029 /* KSParseProtocol.swift */; };
+		40010000000000000000002a /* KSSubtitle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 40000000000000000000002a /* KSSubtitle.swift */; };
+		40010000000000000000002b /* SubtitleDataSouce.swift in Sources */ = {isa = PBXBuildFile; fileRef = 40000000000000000000002b /* SubtitleDataSouce.swift */; };
+		40010000000000000000002c /* AirPlayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 40000000000000000000002c /* AirPlayView.swift */; };
+		40010000000000000000002d /* KSVideoPlayerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 40000000000000000000002d /* KSVideoPlayerView.swift */; };
+		40010000000000000000002e /* KSVideoPlayerViewBuilder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 40000000000000000000002e /* KSVideoPlayerViewBuilder.swift */; };
+		40010000000000000000002f /* LiveTextImage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 40000000000000000000002f /* LiveTextImage.swift */; };
+		400100000000000000000030 /* Slider.swift in Sources */ = {isa = PBXBuildFile; fileRef = 400000000000000000000030 /* Slider.swift */; };
+		400100000000000000000031 /* BrightnessVolume.swift in Sources */ = {isa = PBXBuildFile; fileRef = 400000000000000000000031 /* BrightnessVolume.swift */; };
+		400100000000000000000032 /* IOSVideoPlayerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 400000000000000000000032 /* IOSVideoPlayerView.swift */; };
+		400100000000000000000033 /* KSMenu.swift in Sources */ = {isa = PBXBuildFile; fileRef = 400000000000000000000033 /* KSMenu.swift */; };
+		400100000000000000000034 /* KSPlayerItem.swift in Sources */ = {isa = PBXBuildFile; fileRef = 400000000000000000000034 /* KSPlayerItem.swift */; };
+		400100000000000000000035 /* MacVideoPlayerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 400000000000000000000035 /* MacVideoPlayerView.swift */; };
+		400100000000000000000036 /* PlayerFullScreenViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 400000000000000000000036 /* PlayerFullScreenViewController.swift */; };
+		400100000000000000000037 /* PlayerTransitionAnimator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 400000000000000000000037 /* PlayerTransitionAnimator.swift */; };
+		400100000000000000000038 /* SeekView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 400000000000000000000038 /* SeekView.swift */; };
+		400100000000000000000039 /* VideoPlayerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 400000000000000000000039 /* VideoPlayerView.swift */; };
 /* Begin PBXFileReference section */
 		100000000000000000000014 /* MultiSourcePlayer.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = MultiSourcePlayer.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		200000000000000000000001 /* MultiSourcePlayerApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MultiSourcePlayerApp.swift; sourceTree = "<group>"; };
@@ -105,6 +171,64 @@
 		200000000000000000000029 /* dtoa.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = dtoa.h; sourceTree = "<group>"; };
 		20000000000000000000002A /* list.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = list.h; sourceTree = "<group>"; };
 		20000000000000000000002B /* MultiSourcePlayer-Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "MultiSourcePlayer-Bridging-Header.h"; sourceTree = "<group>"; };
+		400000000000000000000000 /* AudioPlayerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Audio/AudioPlayerView.swift"; sourceTree = "<group>"; };
+		400000000000000000000001 /* KSAVPlayer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AVPlayer/KSAVPlayer.swift"; sourceTree = "<group>"; };
+		400000000000000000000002 /* KSOptions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AVPlayer/KSOptions.swift"; sourceTree = "<group>"; };
+		400000000000000000000003 /* KSPictureInPictureController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AVPlayer/KSPictureInPictureController.swift"; sourceTree = "<group>"; };
+		400000000000000000000004 /* KSPlayerLayer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AVPlayer/KSPlayerLayer.swift"; sourceTree = "<group>"; };
+		400000000000000000000005 /* KSVideoPlayer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AVPlayer/KSVideoPlayer.swift"; sourceTree = "<group>"; };
+		400000000000000000000006 /* MediaPlayerProtocol.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AVPlayer/MediaPlayerProtocol.swift"; sourceTree = "<group>"; };
+		400000000000000000000007 /* PlayerDefines.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AVPlayer/PlayerDefines.swift"; sourceTree = "<group>"; };
+		400000000000000000000008 /* AppKitExtend.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Core/AppKitExtend.swift"; sourceTree = "<group>"; };
+		400000000000000000000009 /* PlayerToolBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Core/PlayerToolBar.swift"; sourceTree = "<group>"; };
+		40000000000000000000000a /* PlayerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Core/PlayerView.swift"; sourceTree = "<group>"; };
+		40000000000000000000000b /* UIKitExtend.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Core/UIKitExtend.swift"; sourceTree = "<group>"; };
+		40000000000000000000000c /* Utility.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Core/Utility.swift"; sourceTree = "<group>"; };
+		40000000000000000000000d /* UXKit.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Core/UXKit.swift"; sourceTree = "<group>"; };
+		40000000000000000000000e /* AudioEnginePlayer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MEPlayer/AudioEnginePlayer.swift"; sourceTree = "<group>"; };
+		40000000000000000000000f /* AudioGraphPlayer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MEPlayer/AudioGraphPlayer.swift"; sourceTree = "<group>"; };
+		400000000000000000000010 /* AudioRendererPlayer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MEPlayer/AudioRendererPlayer.swift"; sourceTree = "<group>"; };
+		400000000000000000000011 /* AudioUnitPlayer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MEPlayer/AudioUnitPlayer.swift"; sourceTree = "<group>"; };
+		400000000000000000000012 /* AVFFmpegExtension.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MEPlayer/AVFFmpegExtension.swift"; sourceTree = "<group>"; };
+		400000000000000000000013 /* AVFoundationExtension.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MEPlayer/AVFoundationExtension.swift"; sourceTree = "<group>"; };
+		400000000000000000000014 /* CircularBuffer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MEPlayer/CircularBuffer.swift"; sourceTree = "<group>"; };
+		400000000000000000000015 /* EmbedDataSouce.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MEPlayer/EmbedDataSouce.swift"; sourceTree = "<group>"; };
+		400000000000000000000016 /* FFmpegAssetTrack.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MEPlayer/FFmpegAssetTrack.swift"; sourceTree = "<group>"; };
+		400000000000000000000017 /* FFmpegDecode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MEPlayer/FFmpegDecode.swift"; sourceTree = "<group>"; };
+		400000000000000000000018 /* Filter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MEPlayer/Filter.swift"; sourceTree = "<group>"; };
+		400000000000000000000019 /* KSMEPlayer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MEPlayer/KSMEPlayer.swift"; sourceTree = "<group>"; };
+		40000000000000000000001a /* MEPlayerItem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MEPlayer/MEPlayerItem.swift"; sourceTree = "<group>"; };
+		40000000000000000000001b /* MEPlayerItemTrack.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MEPlayer/MEPlayerItemTrack.swift"; sourceTree = "<group>"; };
+		40000000000000000000001c /* MetalPlayView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MEPlayer/MetalPlayView.swift"; sourceTree = "<group>"; };
+		40000000000000000000001d /* Model.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MEPlayer/Model.swift"; sourceTree = "<group>"; };
+		40000000000000000000001e /* Resample.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MEPlayer/Resample.swift"; sourceTree = "<group>"; };
+		40000000000000000000001f /* SubtitleDecode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MEPlayer/SubtitleDecode.swift"; sourceTree = "<group>"; };
+		400000000000000000000020 /* ThumbnailController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MEPlayer/ThumbnailController.swift"; sourceTree = "<group>"; };
+		400000000000000000000021 /* VideoToolboxDecode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MEPlayer/VideoToolboxDecode.swift"; sourceTree = "<group>"; };
+		400000000000000000000022 /* DisplayModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Metal/DisplayModel.swift"; sourceTree = "<group>"; };
+		400000000000000000000023 /* MetalRender.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Metal/MetalRender.swift"; sourceTree = "<group>"; };
+		400000000000000000000024 /* MotionSensor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Metal/MotionSensor.swift"; sourceTree = "<group>"; };
+		400000000000000000000025 /* PixelBufferProtocol.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Metal/PixelBufferProtocol.swift"; sourceTree = "<group>"; };
+		400000000000000000000026 /* Shaders.metal */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.metal; path = "Metal/Shaders.metal"; sourceTree = "<group>"; };
+		400000000000000000000027 /* Transforms.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Metal/Transforms.swift"; sourceTree = "<group>"; };
+		400000000000000000000028 /* AudioRecognize.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Subtitle/AudioRecognize.swift"; sourceTree = "<group>"; };
+		400000000000000000000029 /* KSParseProtocol.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Subtitle/KSParseProtocol.swift"; sourceTree = "<group>"; };
+		40000000000000000000002a /* KSSubtitle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Subtitle/KSSubtitle.swift"; sourceTree = "<group>"; };
+		40000000000000000000002b /* SubtitleDataSouce.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Subtitle/SubtitleDataSouce.swift"; sourceTree = "<group>"; };
+		40000000000000000000002c /* AirPlayView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SwiftUI/AirPlayView.swift"; sourceTree = "<group>"; };
+		40000000000000000000002d /* KSVideoPlayerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SwiftUI/KSVideoPlayerView.swift"; sourceTree = "<group>"; };
+		40000000000000000000002e /* KSVideoPlayerViewBuilder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SwiftUI/KSVideoPlayerViewBuilder.swift"; sourceTree = "<group>"; };
+		40000000000000000000002f /* LiveTextImage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SwiftUI/LiveTextImage.swift"; sourceTree = "<group>"; };
+		400000000000000000000030 /* Slider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SwiftUI/Slider.swift"; sourceTree = "<group>"; };
+		400000000000000000000031 /* BrightnessVolume.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Video/BrightnessVolume.swift"; sourceTree = "<group>"; };
+		400000000000000000000032 /* IOSVideoPlayerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Video/IOSVideoPlayerView.swift"; sourceTree = "<group>"; };
+		400000000000000000000033 /* KSMenu.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Video/KSMenu.swift"; sourceTree = "<group>"; };
+		400000000000000000000034 /* KSPlayerItem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Video/KSPlayerItem.swift"; sourceTree = "<group>"; };
+		400000000000000000000035 /* MacVideoPlayerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Video/MacVideoPlayerView.swift"; sourceTree = "<group>"; };
+		400000000000000000000036 /* PlayerFullScreenViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Video/PlayerFullScreenViewController.swift"; sourceTree = "<group>"; };
+		400000000000000000000037 /* PlayerTransitionAnimator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Video/PlayerTransitionAnimator.swift"; sourceTree = "<group>"; };
+		400000000000000000000038 /* SeekView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Video/SeekView.swift"; sourceTree = "<group>"; };
+		400000000000000000000039 /* VideoPlayerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Video/VideoPlayerView.swift"; sourceTree = "<group>"; };
 /* End PBXFileReference section */		20000000000000000000002C /* PluginSubscription.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PluginSubscription.swift; sourceTree = "<group>"; };
 		20000000000000000000002D /* M3UParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = M3UParser.swift; sourceTree = "<group>"; };
 		20000000000000000000002E /* TVBoxConfig.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TVBoxConfig.swift; sourceTree = "<group>"; };
@@ -131,12 +255,94 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				500100000000000000000001 /* FFmpegKit in Frameworks */,
+				500100000000000000000002 /* Libavcodec in Frameworks */,
+				500100000000000000000003 /* Libavdevice in Frameworks */,
+				500100000000000000000004 /* Libavfilter in Frameworks */,
+				500100000000000000000005 /* Libavformat in Frameworks */,
+				500100000000000000000006 /* Libavutil in Frameworks */,
+				500100000000000000000007 /* Libswresample in Frameworks */,
+				500100000000000000000008 /* Libswscale in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
+		400200000000000000000000 /* Vendor */ = {
+			isa = PBXGroup;
+			children = (
+				400200000000000000000001 /* KSPlayer */,
+			);
+			path = Vendor;
+			sourceTree = "<group>";
+		};
+		400200000000000000000001 /* KSPlayer */ = {
+			isa = PBXGroup;
+			children = (
+				400000000000000000000000 /* AudioPlayerView.swift */,
+				400000000000000000000001 /* KSAVPlayer.swift */,
+				400000000000000000000002 /* KSOptions.swift */,
+				400000000000000000000003 /* KSPictureInPictureController.swift */,
+				400000000000000000000004 /* KSPlayerLayer.swift */,
+				400000000000000000000005 /* KSVideoPlayer.swift */,
+				400000000000000000000006 /* MediaPlayerProtocol.swift */,
+				400000000000000000000007 /* PlayerDefines.swift */,
+				400000000000000000000008 /* AppKitExtend.swift */,
+				400000000000000000000009 /* PlayerToolBar.swift */,
+				40000000000000000000000a /* PlayerView.swift */,
+				40000000000000000000000b /* UIKitExtend.swift */,
+				40000000000000000000000c /* Utility.swift */,
+				40000000000000000000000d /* UXKit.swift */,
+				40000000000000000000000e /* AudioEnginePlayer.swift */,
+				40000000000000000000000f /* AudioGraphPlayer.swift */,
+				400000000000000000000010 /* AudioRendererPlayer.swift */,
+				400000000000000000000011 /* AudioUnitPlayer.swift */,
+				400000000000000000000012 /* AVFFmpegExtension.swift */,
+				400000000000000000000013 /* AVFoundationExtension.swift */,
+				400000000000000000000014 /* CircularBuffer.swift */,
+				400000000000000000000015 /* EmbedDataSouce.swift */,
+				400000000000000000000016 /* FFmpegAssetTrack.swift */,
+				400000000000000000000017 /* FFmpegDecode.swift */,
+				400000000000000000000018 /* Filter.swift */,
+				400000000000000000000019 /* KSMEPlayer.swift */,
+				40000000000000000000001a /* MEPlayerItem.swift */,
+				40000000000000000000001b /* MEPlayerItemTrack.swift */,
+				40000000000000000000001c /* MetalPlayView.swift */,
+				40000000000000000000001d /* Model.swift */,
+				40000000000000000000001e /* Resample.swift */,
+				40000000000000000000001f /* SubtitleDecode.swift */,
+				400000000000000000000020 /* ThumbnailController.swift */,
+				400000000000000000000021 /* VideoToolboxDecode.swift */,
+				400000000000000000000022 /* DisplayModel.swift */,
+				400000000000000000000023 /* MetalRender.swift */,
+				400000000000000000000024 /* MotionSensor.swift */,
+				400000000000000000000025 /* PixelBufferProtocol.swift */,
+				400000000000000000000026 /* Shaders.metal */,
+				400000000000000000000027 /* Transforms.swift */,
+				400000000000000000000028 /* AudioRecognize.swift */,
+				400000000000000000000029 /* KSParseProtocol.swift */,
+				40000000000000000000002a /* KSSubtitle.swift */,
+				40000000000000000000002b /* SubtitleDataSouce.swift */,
+				40000000000000000000002c /* AirPlayView.swift */,
+				40000000000000000000002d /* KSVideoPlayerView.swift */,
+				40000000000000000000002e /* KSVideoPlayerViewBuilder.swift */,
+				40000000000000000000002f /* LiveTextImage.swift */,
+				400000000000000000000030 /* Slider.swift */,
+				400000000000000000000031 /* BrightnessVolume.swift */,
+				400000000000000000000032 /* IOSVideoPlayerView.swift */,
+				400000000000000000000033 /* KSMenu.swift */,
+				400000000000000000000034 /* KSPlayerItem.swift */,
+				400000000000000000000035 /* MacVideoPlayerView.swift */,
+				400000000000000000000036 /* PlayerFullScreenViewController.swift */,
+				400000000000000000000037 /* PlayerTransitionAnimator.swift */,
+				400000000000000000000038 /* SeekView.swift */,
+				400000000000000000000039 /* VideoPlayerView.swift */,
+			);
+			path = KSPlayer;
+			sourceTree = "<group>";
+		};
+
 		100000000000000000000006 /* MultiSourcePlayer */ = {
 			isa = PBXGroup;
 			children = (
@@ -150,6 +356,7 @@
 				10000000000000000000001A /* Novel */,
 				10000000000000000000001B /* Live */,
 				100000000000000000000016 /* DemoManga */,
+				400200000000000000000000 /* Vendor */,
 				20000000000000000000002B /* MultiSourcePlayer-Bridging-Header.h */,
 				200000000000000000000010 /* Info.plist */,
 				200000000000000000000011 /* Assets.xcassets */,
@@ -328,6 +535,16 @@
 			dependencies = (
 			);
 			name = MultiSourcePlayer;
+			packageProductDependencies = (
+				500000000000000000000001 /* FFmpegKit */,
+				500000000000000000000002 /* Libavcodec */,
+				500000000000000000000003 /* Libavdevice */,
+				500000000000000000000004 /* Libavfilter */,
+				500000000000000000000005 /* Libavformat */,
+				500000000000000000000006 /* Libavutil */,
+				500000000000000000000007 /* Libswresample */,
+				500000000000000000000008 /* Libswscale */,
+			);
 			productName = MultiSourcePlayer;
 			productReference = 100000000000000000000014 /* MultiSourcePlayer.app */;
 			productType = "com.apple.product-type.application";
@@ -356,6 +573,9 @@
 				Base,
 			);
 			mainGroup = 100000000000000000000015;
+			packageReferences = (
+				500000000000000000000001 /* XCRemoteSwiftPackageReference "FFmpegKit" */,
+			);
 			productRefGroup = 100000000000000000000007 /* Products */;
 			projectDirPath = "";
 			projectRoot = "";
@@ -429,10 +649,122 @@
 				30000000000000000000002D /* DesignSystem.swift in Sources */,
 				30000000000000000000002E /* HomeView.swift in Sources */,
 				30000000000000000000002F /* DownloadManager.swift in Sources */,
+				400100000000000000000000 /* AudioPlayerView.swift in Sources */,
+				400100000000000000000001 /* KSAVPlayer.swift in Sources */,
+				400100000000000000000002 /* KSOptions.swift in Sources */,
+				400100000000000000000003 /* KSPictureInPictureController.swift in Sources */,
+				400100000000000000000004 /* KSPlayerLayer.swift in Sources */,
+				400100000000000000000005 /* KSVideoPlayer.swift in Sources */,
+				400100000000000000000006 /* MediaPlayerProtocol.swift in Sources */,
+				400100000000000000000007 /* PlayerDefines.swift in Sources */,
+				400100000000000000000008 /* AppKitExtend.swift in Sources */,
+				400100000000000000000009 /* PlayerToolBar.swift in Sources */,
+				40010000000000000000000a /* PlayerView.swift in Sources */,
+				40010000000000000000000b /* UIKitExtend.swift in Sources */,
+				40010000000000000000000c /* Utility.swift in Sources */,
+				40010000000000000000000d /* UXKit.swift in Sources */,
+				40010000000000000000000e /* AudioEnginePlayer.swift in Sources */,
+				40010000000000000000000f /* AudioGraphPlayer.swift in Sources */,
+				400100000000000000000010 /* AudioRendererPlayer.swift in Sources */,
+				400100000000000000000011 /* AudioUnitPlayer.swift in Sources */,
+				400100000000000000000012 /* AVFFmpegExtension.swift in Sources */,
+				400100000000000000000013 /* AVFoundationExtension.swift in Sources */,
+				400100000000000000000014 /* CircularBuffer.swift in Sources */,
+				400100000000000000000015 /* EmbedDataSouce.swift in Sources */,
+				400100000000000000000016 /* FFmpegAssetTrack.swift in Sources */,
+				400100000000000000000017 /* FFmpegDecode.swift in Sources */,
+				400100000000000000000018 /* Filter.swift in Sources */,
+				400100000000000000000019 /* KSMEPlayer.swift in Sources */,
+				40010000000000000000001a /* MEPlayerItem.swift in Sources */,
+				40010000000000000000001b /* MEPlayerItemTrack.swift in Sources */,
+				40010000000000000000001c /* MetalPlayView.swift in Sources */,
+				40010000000000000000001d /* Model.swift in Sources */,
+				40010000000000000000001e /* Resample.swift in Sources */,
+				40010000000000000000001f /* SubtitleDecode.swift in Sources */,
+				400100000000000000000020 /* ThumbnailController.swift in Sources */,
+				400100000000000000000021 /* VideoToolboxDecode.swift in Sources */,
+				400100000000000000000022 /* DisplayModel.swift in Sources */,
+				400100000000000000000023 /* MetalRender.swift in Sources */,
+				400100000000000000000024 /* MotionSensor.swift in Sources */,
+				400100000000000000000025 /* PixelBufferProtocol.swift in Sources */,
+				400100000000000000000026 /* Shaders.metal in Sources */,
+				400100000000000000000027 /* Transforms.swift in Sources */,
+				400100000000000000000028 /* AudioRecognize.swift in Sources */,
+				400100000000000000000029 /* KSParseProtocol.swift in Sources */,
+				40010000000000000000002a /* KSSubtitle.swift in Sources */,
+				40010000000000000000002b /* SubtitleDataSouce.swift in Sources */,
+				40010000000000000000002c /* AirPlayView.swift in Sources */,
+				40010000000000000000002d /* KSVideoPlayerView.swift in Sources */,
+				40010000000000000000002e /* KSVideoPlayerViewBuilder.swift in Sources */,
+				40010000000000000000002f /* LiveTextImage.swift in Sources */,
+				400100000000000000000030 /* Slider.swift in Sources */,
+				400100000000000000000031 /* BrightnessVolume.swift in Sources */,
+				400100000000000000000032 /* IOSVideoPlayerView.swift in Sources */,
+				400100000000000000000033 /* KSMenu.swift in Sources */,
+				400100000000000000000034 /* KSPlayerItem.swift in Sources */,
+				400100000000000000000035 /* MacVideoPlayerView.swift in Sources */,
+				400100000000000000000036 /* PlayerFullScreenViewController.swift in Sources */,
+				400100000000000000000037 /* PlayerTransitionAnimator.swift in Sources */,
+				400100000000000000000038 /* SeekView.swift in Sources */,
+				400100000000000000000039 /* VideoPlayerView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		500000000000000000000001 /* XCRemoteSwiftPackageReference "FFmpegKit" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/kingslay/FFmpegKit.git";
+			requirement = {
+				kind = exactVersion;
+				version = 9.0.2;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		500000000000000000000001 /* FFmpegKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 500000000000000000000001 /* XCRemoteSwiftPackageReference "FFmpegKit" */;
+			productName = FFmpegKit;
+		};
+		500000000000000000000002 /* Libavcodec */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 500000000000000000000001 /* XCRemoteSwiftPackageReference "FFmpegKit" */;
+			productName = Libavcodec;
+		};
+		500000000000000000000003 /* Libavdevice */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 500000000000000000000001 /* XCRemoteSwiftPackageReference "FFmpegKit" */;
+			productName = Libavdevice;
+		};
+		500000000000000000000004 /* Libavfilter */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 500000000000000000000001 /* XCRemoteSwiftPackageReference "FFmpegKit" */;
+			productName = Libavfilter;
+		};
+		500000000000000000000005 /* Libavformat */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 500000000000000000000001 /* XCRemoteSwiftPackageReference "FFmpegKit" */;
+			productName = Libavformat;
+		};
+		500000000000000000000006 /* Libavutil */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 500000000000000000000001 /* XCRemoteSwiftPackageReference "FFmpegKit" */;
+			productName = Libavutil;
+		};
+		500000000000000000000007 /* Libswresample */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 500000000000000000000001 /* XCRemoteSwiftPackageReference "FFmpegKit" */;
+			productName = Libswresample;
+		};
+		500000000000000000000008 /* Libswscale */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 500000000000000000000001 /* XCRemoteSwiftPackageReference "FFmpegKit" */;
+			productName = Libswscale;
+		};
+/* End XCSwiftPackageProductDependency section */
 
 /* Begin XCBuildConfiguration section */
 		10000000000000000000000E /* Debug */ = {
