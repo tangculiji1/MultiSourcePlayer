@@ -71,9 +71,9 @@
 		20000000000000000000000F /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		200000000000000000000010 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		200000000000000000000011 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
-		200000000000000000000012 /* sample-public-domain.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; path = "../../Plugins/Examples/sample-public-domain.js"; sourceTree = "<group>"; };
-		200000000000000000000013 /* sample-manifest.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "../../Plugins/Examples/sample-manifest.json"; sourceTree = "<group>"; };
-		200000000000000000000014 /* plugin-api.d.ts */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.typescript; path = "../../Plugins/plugin-api.d.ts"; sourceTree = "<group>"; };
+		200000000000000000000012 /* sample-public-domain.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; path = "Plugins/Examples/sample-public-domain.js"; sourceTree = SOURCE_ROOT; };
+		200000000000000000000013 /* sample-manifest.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "Plugins/Examples/sample-manifest.json"; sourceTree = SOURCE_ROOT; };
+		200000000000000000000014 /* plugin-api.d.ts */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.typescript; path = "Plugins/plugin-api.d.ts"; sourceTree = SOURCE_ROOT; };
 		200000000000000000000015 /* page1.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = page1.png; sourceTree = "<group>"; };
 		200000000000000000000016 /* page2.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = page2.png; sourceTree = "<group>"; };
 		200000000000000000000017 /* page3.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = page3.png; sourceTree = "<group>"; };
