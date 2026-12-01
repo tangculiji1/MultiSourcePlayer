@@ -25,6 +25,11 @@ final class MediaStore: ObservableObject {
     @Published private(set) var favorites: [MediaItem] = []
     @Published private(set) var history: [MediaItem] = []
     @Published private(set) var progress: [String: PlaybackProgress] = [:]
+    /// The user's watchlist ("我的片单"): titles to watch later.
+    @Published private(set) var watchlist: [MediaItem] = []
+    /// Local 1–5 star ratings, keyed by media id. Only the user's
+    /// own ratings — never uploaded anywhere.
+    @Published private(set) var ratings: [String: Int] = [:]
 
     private let storeURL: URL
     private let fileManager = FileManager.default
@@ -62,6 +67,42 @@ final class MediaStore: ObservableObject {
         save()
     }
 
+    // MARK: - Watchlist
+
+    func isInWatchlist(_ item: MediaItem) -> Bool {
+        watchlist.contains { $0.id == item.id && $0.pluginId == item.pluginId }
+    }
+
+    func toggleWatchlist(_ item: MediaItem) {
+        if isInWatchlist(item) {
+            watchlist.removeAll { $0.id == item.id && $0.pluginId == item.pluginId }
+        } else {
+            watchlist.append(item)
+        }
+        save()
+    }
+
+    func removeFromWatchlist(_ item: MediaItem) {
+        watchlist.removeAll { $0.id == item.id && $0.pluginId == item.pluginId }
+        save()
+    }
+
+    // MARK: - Local ratings
+
+    func rating(for mediaId: String) -> Int {
+        ratings[mediaId] ?? 0
+    }
+
+    /// 0 clears the rating; 1...5 sets it.
+    func setRating(_ stars: Int, for item: MediaItem) {
+        if stars <= 0 {
+            ratings.removeValue(forKey: item.id)
+        } else {
+            ratings[item.id] = min(max(stars, 1), 5)
+        }
+        save()
+    }
+
     // MARK: - History
 
     /// Record a view. Most recent first, capped at 100 entries.
@@ -89,6 +130,14 @@ final class MediaStore: ObservableObject {
         save()
     }
 
+    /// Resume fraction 0...1 for the progress bar, when the total
+    /// duration is known. Nil means "unknown duration".
+    func progressFraction(for mediaId: String) -> Double? {
+        guard let value = progress[mediaId],
+              let duration = value.duration, duration > 0 else { return nil }
+        return min(max(value.position / duration, 0), 1)
+    }
+
     /// Items with saved progress, most recently updated first — the
     /// "continue watching" rail.
     var continueWatching: [MediaItem] {
@@ -104,6 +153,9 @@ final class MediaStore: ObservableObject {
         var favorites: [MediaItem]
         var history: [MediaItem]
         var progress: [String: PlaybackProgress]
+        // Added later: defaulted so old snapshots still decode.
+        var watchlist: [MediaItem] = []
+        var ratings: [String: Int] = [:]
     }
 
     private var snapshotURL: URL { storeURL.appendingPathComponent("store.json") }
@@ -114,10 +166,18 @@ final class MediaStore: ObservableObject {
         favorites = snapshot.favorites
         history = snapshot.history
         progress = snapshot.progress
+        watchlist = snapshot.watchlist
+        ratings = snapshot.ratings
     }
 
     private func save() {
-        let snapshot = Snapshot(favorites: favorites, history: history, progress: progress)
+        let snapshot = Snapshot(
+            favorites: favorites,
+            history: history,
+            progress: progress,
+            watchlist: watchlist,
+            ratings: ratings
+        )
         guard let data = try? encoder.encode(snapshot) else { return }
         try? data.write(to: snapshotURL, options: [.atomic])
     }
