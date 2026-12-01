@@ -54,7 +54,7 @@ final class PluginManager: ObservableObject {
     }()
 
     /// Where installed plugins and the plugin registry live.
-    static func defaultStoreURL() -> URL {
+    nonisolated static func defaultStoreURL() -> URL {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
         return base.appendingPathComponent("Plugins", isDirectory: true)
     }
