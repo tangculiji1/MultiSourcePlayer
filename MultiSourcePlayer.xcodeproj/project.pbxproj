@@ -40,7 +40,6 @@
 		30000000000000000000001C /* msp_quickjs_bridge.c in Sources */ = {isa = PBXBuildFile; fileRef = 20000000000000000000001F /* msp_quickjs_bridge.c */; };
 		500100000000000000000001 /* FFmpegKit in Frameworks */ = {isa = PBXBuildFile; productRef = 500000000000000000000001 /* FFmpegKit */; };
 		500100000000000000000002 /* Libavcodec in Frameworks */ = {isa = PBXBuildFile; productRef = 500000000000000000000002 /* Libavcodec */; };
-		500100000000000000000003 /* Libavdevice in Frameworks */ = {isa = PBXBuildFile; productRef = 500000000000000000000003 /* Libavdevice */; };
 		500100000000000000000004 /* Libavfilter in Frameworks */ = {isa = PBXBuildFile; productRef = 500000000000000000000004 /* Libavfilter */; };
 		500100000000000000000005 /* Libavformat in Frameworks */ = {isa = PBXBuildFile; productRef = 500000000000000000000005 /* Libavformat */; };
 		500100000000000000000006 /* Libavutil in Frameworks */ = {isa = PBXBuildFile; productRef = 500000000000000000000006 /* Libavutil */; };
@@ -259,7 +258,6 @@
 			files = (
 				500100000000000000000001 /* FFmpegKit in Frameworks */,
 				500100000000000000000002 /* Libavcodec in Frameworks */,
-				500100000000000000000003 /* Libavdevice in Frameworks */,
 				500100000000000000000004 /* Libavfilter in Frameworks */,
 				500100000000000000000005 /* Libavformat in Frameworks */,
 				500100000000000000000006 /* Libavutil in Frameworks */,
@@ -541,7 +539,6 @@
 			packageProductDependencies = (
 				500000000000000000000001 /* FFmpegKit */,
 				500000000000000000000002 /* Libavcodec */,
-				500000000000000000000003 /* Libavdevice */,
 				500000000000000000000004 /* Libavfilter */,
 				500000000000000000000005 /* Libavformat */,
 				500000000000000000000006 /* Libavutil */,
@@ -737,11 +734,6 @@
 			isa = XCSwiftPackageProductDependency;
 			package = 5000000000000000000000F1 /* XCRemoteSwiftPackageReference "FFmpegKit" */;
 			productName = Libavcodec;
-		};
-		500000000000000000000003 /* Libavdevice */ = {
-			isa = XCSwiftPackageProductDependency;
-			package = 5000000000000000000000F1 /* XCRemoteSwiftPackageReference "FFmpegKit" */;
-			productName = Libavdevice;
 		};
 		500000000000000000000004 /* Libavfilter */ = {
 			isa = XCSwiftPackageProductDependency;
