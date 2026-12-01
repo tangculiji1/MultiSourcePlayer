@@ -7,6 +7,7 @@
 // (at your option) any later version.
 
 import AVFAudio
+import AVFoundation
 import AVKit
 import Combine
 import MediaPlayer

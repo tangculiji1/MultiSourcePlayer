@@ -33,6 +33,7 @@ on:
     branches: [main]
     paths:
       - "MultiSourcePlayer/**"
+      - "MultiSourcePlayer.xcodeproj/**"
       - "Plugins/**"
       - ".github/workflows/build-ios-ipa.yml"
   workflow_dispatch:
@@ -59,15 +60,20 @@ jobs:
           xcode-select -p
           ls /Applications | grep -i xcode || true
 
-      - name: Select Xcode 16 if present
+      # FFmpegKit declares swift-tools-version 6.1, and only Xcode 26 or later
+      # ships a SwiftPM able to read that, so prefer the newest available and
+      # fall back to the Xcode 16 line the older builds used.
+      - name: Select the newest Xcode
         run: |
-          if [ -d "/Applications/Xcode_16.2.app" ]; then
-            sudo xcode-select -s /Applications/Xcode_16.2.app/Contents/Developer
-          elif [ -d "/Applications/Xcode_16.1.app" ]; then
-            sudo xcode-select -s /Applications/Xcode_16.1.app/Contents/Developer
-          elif [ -d "/Applications/Xcode.app" ]; then
-            sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
+          latest=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
+          if [ -z "$latest" ]; then
+            latest=$(ls -d /Applications/Xcode_16*.app 2>/dev/null | sort -V | tail -1)
           fi
+          if [ -z "$latest" ]; then
+            latest="/Applications/Xcode.app"
+          fi
+          echo "using $latest"
+          sudo xcode-select -s "$latest/Contents/Developer"
           xcodebuild -version
 
       - name: Resolve build number
