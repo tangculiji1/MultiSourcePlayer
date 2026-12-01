@@ -5,7 +5,6 @@
 import Foundation
 import JavaScriptCore
 import CommonCrypto
-import Security
 
 // MARK: - i短剧 (iDuanJu) script runtime
 //
@@ -23,16 +22,26 @@ import Security
 //     host.crypto.randomHex(n)
 //     host.codec.convert(value, from, to)
 //
-// This runtime gives those plugins exactly that surface and nothing else:
-// no file system, no `require`, no direct `fetch`, one `__plugin` global.
-// It is a separate runtime on purpose — the app's own QuickJS plugin
-// contract (search/list/episodes/playUrl on globals) is untouched.
+// Threading rules (the reason this file is shaped the way it is):
+//  - One JavaScriptCore context, owned by one private serial queue. Every
+//    evaluate happens on that queue; JSValue never crosses threads.
+//  - `host.http.request` returns a real Promise. The HTTP work runs on a
+//    URLSession task, and the resolve/reject runs back on the JS queue
+//    through the `__hostResolve(id, ok, payload)` shim — never by carrying
+//    a JSValue between threads, and never by blocking the caller.
+//  - Swift waits for a call by polling the JS-side `__result` slot on the
+//    JS queue, re-evaluating `0` each round so the microtask queue drains.
+//    A blocked HTTP call can no longer stall the main thread, which is what
+//    made the app look like it had crashed.
 final class IDuanJuRuntime: PluginRuntime {
     let engineName = "i短剧兼容运行时（JavaScriptCore）"
 
+    /// The only queue that touches `context` and every JSValue.
+    private let jsQueue = DispatchQueue(label: "msp.iduanju.js", qos: .userInitiated)
     private var context: JSContext?
     private var pluginId = ""
     private let storageDirectory: URL
+    private let cache = HTTPResponseCache()
 
     init(storageDirectory: URL? = nil) {
         if let storageDirectory {
@@ -49,24 +58,34 @@ final class IDuanJuRuntime: PluginRuntime {
         guard source.utf8.count <= PluginLimits.maxSourceBytes else {
             throw PluginError.limitExceeded("Plugin source exceeds \(PluginLimits.maxSourceBytes) bytes")
         }
-        self.pluginId = pluginId
-        let ctx = JSContext()!
-        ctx.exceptionHandler = { _, exception in
-            if let exception { print("[iduanju \(pluginId)] JS exception: \(exception)") }
-        }
-        try installHost(into: ctx)
-        ctx.evaluateScript(Self.shim)
-        if let exception = ctx.exception { throw PluginError.loadFailed("Shim failed: \(exception)") }
-
         let transformed = try Self.transform(source: source)
-        ctx.evaluateScript(transformed)
-        if let exception = ctx.exception {
-            throw PluginError.loadFailed("Plugin \(pluginId) failed to load: \(exception)")
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            jsQueue.async {
+                do {
+                    let ctx = JSContext()!
+                    ctx.exceptionHandler = { _, exception in
+                        if let exception { print("[iduanju \(pluginId)] JS exception: \(exception)") }
+                    }
+                    self.context = ctx
+                    self.pluginId = pluginId
+                    self.installHost(into: ctx)
+                    ctx.evaluateScript(Self.shim)
+                    if let exception = ctx.exception {
+                        throw PluginError.loadFailed("Shim failed: \(exception)")
+                    }
+                    ctx.evaluateScript(transformed)
+                    if let exception = ctx.exception {
+                        throw PluginError.loadFailed("Plugin \(pluginId) failed to load: \(exception)")
+                    }
+                    if ctx.objectForKeyedSubscript("__plugin")?.isUndefined != false {
+                        throw PluginError.loadFailed("Plugin \(pluginId) exports no plugin object")
+                    }
+                    continuation.resume()
+                } catch {
+                    continuation.resume(throwing: error)
+                }
+            }
         }
-        if ctx.objectForKeyedSubscript("__plugin")?.isUndefined != false {
-            throw PluginError.loadFailed("Plugin \(pluginId) exports no plugin object")
-        }
-        context = ctx
     }
 
     func call<T: Decodable>(_ function: String, arguments: [Any]) async throws -> T {
@@ -79,16 +98,9 @@ final class IDuanJuRuntime: PluginRuntime {
     }
 
     func callJSON(_ function: String, arguments: [Any]) async throws -> Any {
-        guard let ctx = context else {
-            throw PluginError.runtimeNotAvailable("Plugin \(pluginId) is not loaded")
-        }
         let argsJSON = try Self.jsonText(arguments)
         let name = try Self.jsString(function)
-        // JavaScriptCore cannot await from Swift. Drive the call in an
-        // async IIFE and publish its outcome into a global slot; polling
-        // the slot (while re-evaluating a no-op, which drains JSC's
-        // microtask queue) is what settles the call.
-        let script = """
+        let startScript = """
             globalThis.__result = null;
             (function () {
                 const api = globalThis.__plugin;
@@ -106,16 +118,52 @@ final class IDuanJuRuntime: PluginRuntime {
             })();
             0
             """
-        ctx.evaluateScript(script)
-        if let exception = ctx.exception {
-            throw PluginError.loadFailed("Plugin \(pluginId) could not start \(function): \(exception)")
+        try jsQueue.sync {
+            guard let ctx = context else {
+                throw PluginError.runtimeNotAvailable("Plugin \(pluginId) is not loaded")
+            }
+            ctx.evaluateScript(startScript)
+            if let exception = ctx.exception {
+                throw PluginError.loadFailed("Plugin \(pluginId) could not start \(function): \(exception)")
+            }
         }
-        return try await Self.awaitResultSlot(ctx, pluginId: pluginId, function: function)
+        return try await pollResult(function: function)
     }
 
     func reset() {
-        context = nil
-        pluginId = ""
+        jsQueue.sync {
+            context = nil
+            pluginId = ""
+        }
+    }
+
+    // MARK: - Result polling (never on the JS queue's caller thread)
+
+    private func pollResult(function: String) async throws -> Any {
+        let deadline = Date().addingTimeInterval(PluginLimits.callTimeout)
+        while Date() < deadline {
+            let snapshot: (ok: Bool, json: String)? = jsQueue.sync {
+                guard let ctx = context else { return nil }
+                // Re-evaluating drains JavaScriptCore's microtask queue,
+                // which is what advances the awaited plugin work.
+                _ = ctx.evaluateScript("0")
+                guard let slot = ctx.objectForKeyedSubscript("__result"), slot.isObject else { return nil }
+                let ok = slot.forProperty("ok")?.toBool() ?? false
+                let json = slot.forProperty("json")?.toString() ?? "null"
+                return (ok, json)
+            }
+            if let snapshot {
+                if snapshot.ok {
+                    guard let data = snapshot.json.data(using: .utf8) else {
+                        throw PluginError.invalidResponse("Plugin returned non-UTF8 JSON")
+                    }
+                    return try JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed])
+                }
+                throw PluginError.callFailed("插件 \(function) 返回错误：\(snapshot.json)")
+            }
+            try await Task.sleep(nanoseconds: 12_000_000)
+        }
+        throw PluginError.callTimedOut("插件 \(function) 超过 \(PluginLimits.callTimeout)s 未返回")
     }
 
     // MARK: - Source transform
@@ -126,27 +174,70 @@ final class IDuanJuRuntime: PluginRuntime {
         guard let range = source.range(of: "export default", options: .backwards) else {
             throw PluginError.loadFailed("插件没有 export default，不是 i短剧 插件")
         }
-        var out = source.replacingCharacters(in: range, with: "globalThis.__plugin =")
-        // A trailing `;` after the object is legal; imports are not.
+        let out = source.replacingCharacters(in: range, with: "globalThis.__plugin =")
         if out.contains("import ") && out.contains(" from ") {
             throw PluginError.loadFailed("插件含 ESM import，本运行时无法加载")
         }
         return out
     }
 
+    // MARK: - JS shim
+
+    /// Async HTTP wrapper: JS asks, the host answers later via
+    /// `__hostResolve`. No JSValue is ever handed across threads.
+    private static let shim = """
+        var console = {
+          log: function () { host.log(Array.prototype.join.call(arguments, ' ')); },
+          warn: function () { host.log(Array.prototype.join.call(arguments, ' ')); },
+          error: function () { host.log(Array.prototype.join.call(arguments, ' ')); }
+        };
+        if (typeof globalThis.setTimeout !== 'function') {
+          globalThis.setTimeout = function (fn) { if (typeof fn === 'function') fn(); return 0; };
+          globalThis.clearTimeout = function () {};
+        }
+        if (typeof globalThis.atob !== 'function') {
+          globalThis.atob = function (s) { return host.codec.convert(String(s), 'base64', 'utf8'); };
+          globalThis.btoa = function (s) { return host.codec.convert(String(s), 'utf8', 'base64'); };
+        }
+        var __pending = Object.create(null);
+        var __seq = 0;
+        function __nextRequestId() { __seq += 1; return __seq; }
+        function __hostResolve(id, ok, payload) {
+          var entry = __pending[id];
+          if (!entry) return;
+          delete __pending[id];
+          if (ok) {
+            try { entry.resolve(JSON.parse(payload)); }
+            catch (error) { entry.reject(new Error('bad host payload: ' + error)); }
+          } else {
+            entry.reject(new Error(payload));
+          }
+        }
+        function __httpRequest(options) {
+          return new Promise(function (resolve, reject) {
+            var id = __nextRequestId();
+            __pending[id] = { resolve: resolve, reject: reject };
+            try {
+              __hostHttpStart(id, JSON.stringify(options || {}));
+            } catch (error) {
+              delete __pending[id];
+              reject(error);
+            }
+          });
+        }
+        """
+
     // MARK: - Host surface
 
     private func installHost(into ctx: JSContext) {
         let host = JSValue(newObjectIn: ctx)!
 
-        // log
         let log: @convention(block) (JSValue?) -> Void = { value in
             let text = value?.toString() ?? "nil"
             print("[iduanju] " + text)
         }
         host.setObject(log, forKeyedSubscript: "log" as NSString)
 
-        // error(code, message) -> Error to be thrown by the plugin
         let error: @convention(block) (JSValue?, JSValue?) -> JSValue? = { code, message in
             guard let current = JSContext.current() else { return nil }
             let text = "\(code?.toString() ?? "E_ERROR"): \(message?.toString() ?? "")"
@@ -154,13 +245,33 @@ final class IDuanJuRuntime: PluginRuntime {
         }
         host.setObject(error, forKeyedSubscript: "error" as NSString)
 
-        // http.request({url, method, headers, body, timeout})
+        // http.request -> Promise, resolved through __hostResolve.
         let httpObject = JSValue(newObjectIn: ctx)!
+        let startRequest: @convention(block) (JSValue?, JSValue?) -> Void = { id, json in
+            guard let id = id?.toInt32(),
+                  let text = json?.toString(),
+                  let data = text.data(using: .utf8),
+                  let options = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
+                return
+            }
+            let requestId = Int(id)
+            Task { [weak self] in
+                guard let self else { return }
+                let result = await self.send(options)
+                let payload = (try? Self.jsonText(result)) ?? #"{"status":0,"body":"","headers":{}}"#
+                let literal = (try? Self.jsString(payload)) ?? "\"\""
+                self.jsQueue.async {
+                    guard let ctx = self.context else { return }
+                    ctx.evaluateScript("__hostResolve(\(requestId), true, \(literal))")
+                }
+            }
+        }
+        ctx.globalObject.setObject(startRequest, forKeyedSubscript: "__hostHttpStart" as NSString)
+
         let request: @convention(block) (JSValue?) -> JSValue? = { options in
-            let dictionary = options?.toDictionary() as? [String: Any] ?? [:]
-            let result = Self.syncRequest(dictionary)
-            guard let current = JSContext.current() else { return nil }
-            return Self.makeObject(result, in: current)
+            guard let current = JSContext.current(),
+                  let wrapper = current.globalObject.forProperty("__httpRequest") else { return nil }
+            return wrapper.call(withArguments: [options ?? JSValue(undefinedIn: current)])
         }
         httpObject.setObject(request, forKeyedSubscript: "request" as NSString)
         host.setObject(httpObject, forKeyedSubscript: "http" as NSString)
@@ -204,8 +315,7 @@ final class IDuanJuRuntime: PluginRuntime {
             guard let bytes = Self.bytes(from: value?.toString(), encoding: options["in"] as? String ?? "utf8") else {
                 return JSValue(nullIn: current)
             }
-            let text = Self.encode(Self.md5(bytes), as: options["out"] as? String ?? "hex")
-            return JSValue(object: text, in: current)
+            return JSValue(object: Self.encode(Self.md5(bytes), as: options["out"] as? String ?? "hex"), in: current)
         }
         let sha256: @convention(block) (JSValue?, JSValue?) -> JSValue? = { value, options in
             guard let current = JSContext.current() else { return nil }
@@ -213,8 +323,7 @@ final class IDuanJuRuntime: PluginRuntime {
             guard let bytes = Self.bytes(from: value?.toString(), encoding: options["in"] as? String ?? "utf8") else {
                 return JSValue(nullIn: current)
             }
-            let text = Self.encode(Self.sha256(bytes), as: options["out"] as? String ?? "hex")
-            return JSValue(object: text, in: current)
+            return JSValue(object: Self.encode(Self.sha256(bytes), as: options["out"] as? String ?? "hex"), in: current)
         }
         let aes: @convention(block) (JSValue?) -> JSValue? = { options in
             guard let current = JSContext.current() else { return nil }
@@ -250,56 +359,61 @@ final class IDuanJuRuntime: PluginRuntime {
         host.setObject(codecObject, forKeyedSubscript: "codec" as NSString)
 
         ctx.globalObject.setObject(host, forKeyedSubscript: "host" as NSString)
-        ctx.globalObject.setObject(host, forKeyedSubscript: "__host" as NSString)
+    }
+
+    // MARK: - HTTP
+
+    /// One request, off the JS queue. Cached briefly so a grid refresh
+    /// does not hammer the same endpoint.
+    private func send(_ options: [String: Any]) async -> [String: Any] {
+        guard let urlText = options["url"] as? String, let url = URL(string: urlText) else {
+            return ["status": 0, "body": "", "headers": [String: String](), "error": "invalid url"]
+        }
+        let method = ((options["method"] as? String) ?? "GET").uppercased()
+        var request = URLRequest(url: url)
+        request.httpMethod = method
+        request.timeoutInterval = min(max((options["timeout"] as? Double) ?? 20, 5), 45)
+        if let headers = options["headers"] as? [String: Any] {
+            for (key, value) in headers { request.setValue("\(value)", forHTTPHeaderField: key) }
+        }
+        if let body = options["body"] {
+            if let text = body as? String {
+                request.httpBody = text.data(using: .utf8)
+            } else if let data = try? JSONSerialization.data(withJSONObject: body) {
+                request.httpBody = data
+            }
+        }
+        let key = "\(method) \(url.absoluteString) \(request.httpBody?.count ?? 0)"
+        if let cached = cache.value(for: key) { return cached }
+
+        var status = 0
+        var text = ""
+        var responseHeaders: [String: String] = [:]
+        do {
+            let (data, response) = try await URLSession.shared.data(for: request)
+            if let http = response as? HTTPURLResponse {
+                status = http.statusCode
+                for (key, value) in http.allHeaderFields {
+                    responseHeaders[String(describing: key).lowercased()] = String(describing: value)
+                }
+            }
+            text = String(decoding: data, as: UTF8.self)
+        } catch {
+            return ["status": 0, "body": "", "headers": [String: String](), "error": error.localizedDescription]
+        }
+        let result: [String: Any] = ["status": status, "body": text, "headers": responseHeaders]
+        if method == "GET", status == 200 {
+            cache.store(result, for: key)
+        }
+        return result
     }
 
     // MARK: - JS helpers
 
-    private static let shim = """
-        var console = {
-          log: function () { host.log(Array.prototype.join.call(arguments, ' ')); },
-          warn: function () { host.log(Array.prototype.join.call(arguments, ' ')); },
-          error: function () { host.log(Array.prototype.join.call(arguments, ' ')); }
-        };
-        if (typeof globalThis.setTimeout !== 'function') {
-          globalThis.setTimeout = function (fn) { if (typeof fn === 'function') fn(); return 0; };
-          globalThis.clearTimeout = function () {};
-        }
-        if (typeof globalThis.atob !== 'function') {
-          globalThis.atob = function (s) { return host.codec.convert(String(s), 'base64', 'utf8'); };
-          globalThis.btoa = function (s) { return host.codec.convert(String(s), 'utf8', 'base64'); };
-        }
-        """
-
-    /// Poll `globalThis.__result` until the async IIFE publishes its
-    /// outcome. Each round re-evaluates a no-op so JavaScriptCore drains
-    /// the microtask queue (that is what actually advances the awaited
-    /// work) — a plain property read would never observe it.
-    private static func awaitResultSlot(_ ctx: JSContext, pluginId: String, function: String) async throws -> Any {
-        let deadline = Date().addingTimeInterval(PluginLimits.callTimeout)
-        while Date() < deadline {
-            _ = ctx.evaluateScript("0")
-            if let slot = ctx.objectForKeyedSubscript("__result"), slot.isObject {
-                let ok = slot.forProperty("ok")?.toBool() ?? false
-                let text = slot.forProperty("json")?.toString() ?? "null"
-                if ok {
-                    guard let data = text.data(using: .utf8) else {
-                        throw PluginError.invalidResponse("Plugin returned non-UTF8 JSON")
-                    }
-                    return try JSONSerialization.jsonObject(with: data)
-                }
-                throw PluginError.callFailed("Plugin \(pluginId) \(function) 失败：\(text)")
-            }
-            try await Task.sleep(nanoseconds: 40_000_000)
-        }
-        throw PluginError.callTimedOut("Plugin \(pluginId) \(function) 超过 \(PluginLimits.callTimeout)s 未返回")
-    }
-
     private static func jsonText(_ value: Any) throws -> String {
-        if value is [Any] || value is [String: Any] || value is String || value is NSNumber || value is NSNull {
-            if let data = try? JSONSerialization.data(withJSONObject: value) {
-                return String(decoding: data, as: UTF8.self)
-            }
+        if JSONSerialization.isValidJSONObject(value),
+           let data = try? JSONSerialization.data(withJSONObject: value, options: [.fragmentsAllowed]) {
+            return String(decoding: data, as: UTF8.self)
         }
         return "null"
     }
@@ -322,10 +436,9 @@ final class IDuanJuRuntime: PluginRuntime {
         return object
     }
 
-    /// Build a JS object from a Foundation JSON value.
     private static func makeObject(_ value: Any?, in ctx: JSContext) -> JSValue? {
         guard let value else { return JSValue(nullIn: ctx) }
-        if let data = try? JSONSerialization.data(withJSONObject: value),
+        if let data = try? JSONSerialization.data(withJSONObject: value, options: [.fragmentsAllowed]),
            let text = String(data: data, encoding: .utf8) {
             return ctx.evaluateScript("(\(text))")
         }
@@ -364,47 +477,6 @@ final class IDuanJuRuntime: PluginRuntime {
         try? FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
         guard let data = try? JSONSerialization.data(withJSONObject: storage) else { return }
         try? data.write(to: storageURL(plugin: plugin, base: base), options: [.atomic])
-    }
-
-    // MARK: - HTTP (synchronous, off the main thread)
-
-    private static func syncRequest(_ options: [String: Any]) -> [String: Any] {
-        guard let urlText = options["url"] as? String, let url = URL(string: urlText) else {
-            return ["status": 0, "body": "", "headers": [String: String](), "error": "invalid url"]
-        }
-        var request = URLRequest(url: url)
-        request.httpMethod = ((options["method"] as? String) ?? "GET").uppercased()
-        request.timeoutInterval = (options["timeout"] as? Double) ?? 20
-        if let headers = options["headers"] as? [String: Any] {
-            for (key, value) in headers {
-                request.setValue("\(value)", forHTTPHeaderField: key)
-            }
-        }
-        if let body = options["body"] {
-            if let text = body as? String {
-                request.httpBody = text.data(using: .utf8)
-            } else if let data = try? JSONSerialization.data(withJSONObject: body) {
-                request.httpBody = data
-            }
-        }
-
-        var status = 0
-        var text = ""
-        var responseHeaders: [String: String] = [:]
-        let semaphore = DispatchSemaphore(value: 0)
-        let task = URLSession.shared.dataTask(with: request) { data, response, _ in
-            if let http = response as? HTTPURLResponse {
-                status = http.statusCode
-                for (key, value) in http.allHeaderFields {
-                    responseHeaders[String(describing: key).lowercased()] = String(describing: value)
-                }
-            }
-            if let data { text = String(decoding: data, as: UTF8.self) }
-            semaphore.signal()
-        }
-        task.resume()
-        _ = semaphore.wait(timeout: .now() + max(5, (options["timeout"] as? Double) ?? 20) + 2)
-        return ["status": status, "body": text, "headers": responseHeaders]
     }
 
     // MARK: - Crypto / codec primitives
@@ -449,9 +521,7 @@ final class IDuanJuRuntime: PluginRuntime {
     static func md5(_ bytes: [UInt8]) -> [UInt8] {
         var digest = [UInt8](repeating: 0, count: Int(CC_MD5_DIGEST_LENGTH))
         bytes.withUnsafeBytes { buffer in
-            if let base = buffer.baseAddress {
-                CC_MD5(base, CC_LONG(bytes.count), &digest)
-            }
+            if let base = buffer.baseAddress { CC_MD5(base, CC_LONG(bytes.count), &digest) }
         }
         return digest
     }
@@ -459,9 +529,7 @@ final class IDuanJuRuntime: PluginRuntime {
     static func sha256(_ bytes: [UInt8]) -> [UInt8] {
         var digest = [UInt8](repeating: 0, count: Int(CC_SHA256_DIGEST_LENGTH))
         bytes.withUnsafeBytes { buffer in
-            if let base = buffer.baseAddress {
-                CC_SHA256(base, CC_LONG(bytes.count), &digest)
-            }
+            if let base = buffer.baseAddress { CC_SHA256(base, CC_LONG(bytes.count), &digest) }
         }
         return digest
     }
@@ -484,14 +552,11 @@ final class IDuanJuRuntime: PluginRuntime {
         key.withUnsafeBytes { keyBuffer in
             input.withUnsafeBytes { inputBuffer in
                 let call: (UnsafeRawPointer?) -> Void = { ivPointer in
-                    // kCCOption* come in as Int in the iOS SDK; build the
-                    // flag mask as Int, then hand CCCrypt its CCOptions.
                     let mask = (padding ? kCCOptionPKCS7Padding : 0) | (cbc ? 0 : kCCOptionECBMode)
-                    let flags = CCOptions(mask)
                     status = CCCrypt(
                         CCOperation(encrypt ? kCCEncrypt : kCCDecrypt),
                         CCAlgorithm(kCCAlgorithmAES),
-                        flags,
+                        CCOptions(mask),
                         keyBuffer.baseAddress, key.count,
                         ivPointer,
                         inputBuffer.baseAddress, input.count,
@@ -507,7 +572,38 @@ final class IDuanJuRuntime: PluginRuntime {
             }
         }
         guard status == kCCSuccess else { return nil }
-        let result = Array(out.prefix(moved))
-        return encode(result, as: options["out"] as? String ?? "hex")
+        return encode(Array(out.prefix(moved)), as: options["out"] as? String ?? "hex")
+    }
+}
+
+// MARK: - Tiny response cache
+
+/// Short-lived cache for plugin GETs, so one grid refresh does not fire
+/// the same request a dozen times. Bounded and locked; never blocks.
+private final class HTTPResponseCache {
+    private var storage: [String: (value: [String: Any], at: Date)] = [:]
+    private let lock = NSLock()
+    private let ttl: TimeInterval = 90
+    private let limit = 64
+
+    func value(for key: String) -> [String: Any]? {
+        lock.lock()
+        defer { lock.unlock() }
+        guard let entry = storage[key] else { return nil }
+        if Date().timeIntervalSince(entry.at) > ttl {
+            storage.removeValue(forKey: key)
+            return nil
+        }
+        return entry.value
+    }
+
+    func store(_ value: [String: Any], for key: String) {
+        lock.lock()
+        defer { lock.unlock() }
+        if storage.count >= limit {
+            let oldest = storage.min { $0.value.at < $1.value.at }
+            if let oldest { storage.removeValue(forKey: oldest.key) }
+        }
+        storage[key] = (value, Date())
     }
 }

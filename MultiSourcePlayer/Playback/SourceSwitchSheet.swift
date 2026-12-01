@@ -1,93 +1,103 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // MultiSourcePlayer — free and open-source iOS aggregator player framework.
 // Copyright (C) 2026 MultiSourcePlayer contributors.
-// This program is free software: you can redistribute it and/or modify
-// it under the terms of the GNU General Public License as published by
-// the Free Software Foundation, either version 3 of the License, or
-// (at your option) any later version.
 
 import SwiftUI
 
-// MARK: - Switch source, resume from current position
+// MARK: - Switch source by title
 
-/// Lists other enabled plugins that serve the same content kind and,
-/// for each, loads episodes for the same title id (best-effort: ids
-/// are plugin-scoped, so another source may not have this title).
-/// Tapping a source calls `onSelect(plugin, firstEpisode)` and the
-/// caller resumes playback from `currentPosition`.
+/// 换源面板：按标题在所有已启用的源里重新找这部片子。
 ///
-/// 切换源后从当前位置继续播放：选源后播放器用新源的第一集（或调用方
-/// 选定的集）从当前位置继续播放，而不是从头开始。
+/// 跨源的条目 id 互不通用（TVBox 的 vod_id、插件的 id 各说各话），
+/// 所以这里不做 "拿同一个 id 去问别人"，而是用标题搜索：
+///  - 已启用的插件源：`pluginManager.search(title)`，取标题最接近的命中；
+///  - 已启用的 TVBox 站点：`TVBoxCMSClient.search`。
+/// 命中后把该源的条目交回调用方，由它 push 新的详情页——这样集数、
+/// 线路、封面都来自新源自己，不会再出现 "换了源还是旧数据"。
 struct SourceSwitchSheet: View {
     var item: MediaItem
-    var currentPosition: TimeInterval
-    var onSelect: (InstalledPlugin, Episode) -> Void
+    var onPick: (MediaItem) -> Void
 
     @EnvironmentObject private var pluginManager: PluginManager
-    @EnvironmentObject private var mediaStore: MediaStore
+    @EnvironmentObject private var tvBoxManager: TVBoxManager
     @Environment(\.dismiss) private var dismiss
 
     @State private var rows: [SourceRow] = []
     @State private var isLoading = true
+    @State private var message: String?
 
     private struct SourceRow: Identifiable {
-        var id: String { plugin.id }
-        var plugin: InstalledPlugin
-        var episodes: [Episode]
-    }
-
-    private var otherPlugins: [InstalledPlugin] {
-        pluginManager.enabledPlugins.filter {
-            $0.id != item.pluginId && $0.manifest.kinds.contains(item.kind)
-        }
+        var id: String { sourceName + "#" + hit.id }
+        var sourceName: String
+        var hit: MediaItem
+        var episodeCount: Int?
     }
 
     var body: some View {
         NavigationStack {
             List {
                 Section {
-                    Text("切换源后从当前位置继续播放（\(format(currentPosition))）。只列出已启用且提供「\(item.kind.displayName)」的其它源；同一标题在不同源的编号可能不同，能找到即列出。")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("按标题在其它源里重新搜索")
+                            .font(.system(size: 14, weight: .semibold))
+                        Text("「\(item.title)」")
+                            .font(.system(size: 13))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(2)
+                    }
+                    .padding(.vertical, 2)
                 }
+
                 if isLoading {
-                    ProgressView("正在查询其它源…")
-                } else if rows.isEmpty {
-                    Text("没有其它可用源")
-                        .foregroundStyle(.secondary)
-                } else {
-                    ForEach(rows) { row in
-                        Button {
-                            guard let first = row.episodes.sorted(by: { $0.index < $1.index }).first else { return }
-                            onSelect(row.plugin, first)
-                            dismiss()
-                        } label: {
-                            HStack {
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(row.plugin.manifest.name)
-                                        .font(.headline)
-                                    if row.episodes.isEmpty {
-                                        Text("该源无此内容")
-                                            .font(.subheadline)
-                                            .foregroundStyle(.secondary)
-                                    } else {
-                                        Text("\(row.episodes.count) 集 · 从 \(format(currentPosition)) 继续")
-                                            .font(.subheadline)
-                                            .foregroundStyle(.secondary)
-                                    }
-                                }
-                                Spacer()
-                                if !row.episodes.isEmpty {
-                                    Image(systemName: "chevron.right")
-                                        .foregroundStyle(.tertiary)
-                                }
-                            }
+                    Section {
+                        HStack(spacing: 10) {
+                            ProgressView()
+                            Text("正在逐个源搜索…").foregroundStyle(.secondary)
                         }
-                        .disabled(row.episodes.isEmpty)
+                    }
+                } else if rows.isEmpty {
+                    Section {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("其它源里没有找到同名内容").font(.system(size: 14, weight: .semibold))
+                            Text(message ?? "可以在「源管理」里多导入几个源，或换个更短的标题再搜一次。")
+                                .font(.system(size: 13))
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                } else {
+                    Section("命中的源") {
+                        ForEach(rows) { row in
+                            Button {
+                                onPick(row.hit)
+                                dismiss()
+                            } label: {
+                                HStack(spacing: 12) {
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Text(row.sourceName)
+                                            .font(.system(size: 15, weight: .semibold))
+                                        Text(row.hit.title)
+                                            .font(.system(size: 13))
+                                            .foregroundStyle(.secondary)
+                                            .lineLimit(2)
+                                        Text(subtitle(for: row))
+                                            .font(.system(size: 12, weight: .medium, design: .rounded))
+                                            .foregroundStyle(.tertiary)
+                                    }
+                                    Spacer(minLength: 0)
+                                    Image(systemName: "arrow.triangle.swap")
+                                        .font(.system(size: 14, weight: .semibold))
+                                        .foregroundStyle(Palette.accent)
+                                }
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                        }
                     }
                 }
             }
-            .navigationTitle("切换源")
+            .scrollContentBackground(.hidden)
+            .background { ScreenBackdrop() }
+            .navigationTitle("换源")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -98,20 +108,65 @@ struct SourceSwitchSheet: View {
         }
     }
 
+    private func subtitle(for row: SourceRow) -> String {
+        var parts: [String] = []
+        if let count = row.episodeCount, count > 0 { parts.append("\(count) 集") }
+        parts.append(row.hit.pluginId.hasPrefix("tvbox:") ? "TVBox 站点" : "插件源")
+        return parts.joined(separator: " · ")
+    }
+
+    // MARK: - Load
+
+    @MainActor
     private func load() async {
         isLoading = true
         defer { isLoading = false }
-        var loaded: [SourceRow] = []
-        for plugin in otherPlugins {
-            let episodes = (try? await pluginManager.episodes(id: item.id, on: plugin)) ?? []
-            loaded.append(SourceRow(plugin: plugin, episodes: episodes))
+        let query = item.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else {
+            message = "标题为空，无法搜索。"
+            return
         }
-        rows = loaded
+
+        var found: [SourceRow] = []
+
+        // 1) Plugin sources, one by one (keeps everything on the main actor
+        //    and avoids hammering the JS runtime with parallel calls).
+        for plugin in pluginManager.enabledPlugins where plugin.id != item.pluginId {
+            let hits = (try? await pluginManager.search(query, on: plugin)) ?? []
+            guard let hit = Self.bestMatch(in: hits.map(\.item), query: query) else { continue }
+            let episodes = (try? await pluginManager.episodes(id: hit.id, on: plugin)) ?? []
+            found.append(SourceRow(
+                sourceName: plugin.manifest.name,
+                hit: hit,
+                episodeCount: episodes.isEmpty ? hit.episodeCount : episodes.count
+            ))
+        }
+
+        // 2) TVBox / MacCMS sites.
+        for config in tvBoxManager.configs where config.isEnabled {
+            let site = TVBoxSite(name: config.name, api: config.apiURL, searchable: true, ext: config.ext)
+            let hits = await TVBoxCMSClient.search(site: site, query: query, configId: config.id)
+            guard let hit = Self.bestMatch(in: hits, query: query) else { continue }
+            found.append(SourceRow(
+                sourceName: config.name,
+                hit: hit,
+                episodeCount: hit.episodeCount
+            ))
+        }
+
+        rows = found.sorted { ($0.episodeCount ?? 0) > ($1.episodeCount ?? 0) }
     }
 
-    private func format(_ seconds: TimeInterval) -> String {
-        guard seconds.isFinite, seconds >= 0 else { return "0:00" }
-        let total = Int(seconds)
-        return String(format: "%d:%02d", total / 60, total % 60)
+    /// Prefer an exact / prefix title match, otherwise the first hit —
+    /// search engines already rank by relevance.
+    private static func bestMatch(in items: [MediaItem], query: String) -> MediaItem? {
+        let normalized = query.replacingOccurrences(of: " ", with: "").lowercased()
+        if let exact = items.first(where: { $0.title.replacingOccurrences(of: " ", with: "").lowercased() == normalized }) {
+            return exact
+        }
+        if let prefix = items.first(where: { $0.title.replacingOccurrences(of: " ", with: "").lowercased().hasPrefix(normalized) }) {
+            return prefix
+        }
+        return items.first
     }
 }

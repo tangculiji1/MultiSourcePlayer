@@ -40,6 +40,9 @@ struct VideoPlayerView: View {
     var onSelectEpisode: ((Episode) -> Void)? = nil
     var switchSourceItem: MediaItem? = nil
     var onSwitchSource: ((InstalledPlugin, Episode) -> Void)? = nil
+    /// Called when the user picked another source for the same title; the
+    /// caller is expected to push that source's detail page.
+    var onPickSource: ((MediaItem) -> Void)? = nil
 
     @ObservedObject private var settings = PlaybackSettingsStore.shared
     @StateObject private var gestureState = PlayerGestureState()
@@ -55,6 +58,8 @@ struct VideoPlayerView: View {
     @State private var showingTracks = false
     @State private var showingSourceSwitch = false
     @State private var sleepTask: Task<Void, Never>?
+    @State private var statusTask: Task<Void, Never>?
+    @State private var playbackError: String?
 
     private var speed: Double { settings.preferences.speed }
 
@@ -66,9 +71,13 @@ struct VideoPlayerView: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
+        ZStack {
+            Color.black.ignoresSafeArea()
             videoArea
-            controlBar
+            VStack {
+                Spacer()
+                controlBar
+            }
         }
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
@@ -76,6 +85,7 @@ struct VideoPlayerView: View {
         .onDisappear {
             player?.pause()
             sleepTask?.cancel()
+            statusTask?.cancel()
             if let timeObserver { player?.removeTimeObserver(timeObserver) }
         }
         .onReceive(NotificationCenter.default.publisher(for: .AVPlayerItemPlaybackStalled)) { _ in
@@ -91,8 +101,9 @@ struct VideoPlayerView: View {
         }
         .sheet(isPresented: $showingSourceSwitch) {
             if let item = switchSourceItem {
-                SourceSwitchSheet(item: item, currentPosition: currentTime) { plugin, episode in
-                    onSwitchSource?(plugin, episode)
+                SourceSwitchSheet(item: item) { picked in
+                    showingSourceSwitch = false
+                    onPickSource?(picked)
                 }
             }
         }
@@ -137,19 +148,56 @@ struct VideoPlayerView: View {
     // MARK: - Control bar
 
     private var controlBar: some View {
-        VStack(spacing: 8) {
-            Slider(
-                value: Binding(
-                    get: { currentTime },
-                    set: { newValue in
-                        player?.seek(to: CMTime(seconds: newValue, preferredTimescale: 600))
+        VStack(spacing: 12) {
+            if let playbackError {
+                HStack(spacing: 10) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.yellow)
+                    Text(playbackError)
+                        .font(.system(size: 13))
+                        .foregroundStyle(.white.opacity(0.9))
+                        .lineLimit(2)
+                    Spacer(minLength: 0)
+                    Button("重试") { retryPlayback() }
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Palette.accent)
+                    if switchSourceItem != nil {
+                        Button("换源") { showingSourceSwitch = true }
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(Palette.accent)
                     }
-                ),
-                in: 0...(duration > 0 ? duration : 1)
-            )
-            HStack(spacing: 24) {
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
+                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .padding(.horizontal, 16)
+            }
+
+            HStack(spacing: 10) {
+                Text(format(currentTime))
+                    .font(.system(size: 12, weight: .medium, design: .rounded))
+                    .monospacedDigit()
+                    .foregroundStyle(.white.opacity(0.85))
+                Slider(
+                    value: Binding(
+                        get: { currentTime },
+                        set: { newValue in
+                            player?.seek(to: CMTime(seconds: newValue, preferredTimescale: 600))
+                        }
+                    ),
+                    in: 0...(duration > 0 ? duration : 1)
+                )
+                .tint(Palette.accent)
+                Text(format(duration))
+                    .font(.system(size: 12, weight: .medium, design: .rounded))
+                    .monospacedDigit()
+                    .foregroundStyle(.white.opacity(0.6))
+            }
+
+            HStack(spacing: 22) {
                 Button { skip(by: -10) } label: {
                     Image(systemName: "gobackward.10")
+                        .font(.system(size: 18, weight: .semibold))
                 }
                 Button {
                     guard let player else { return }
@@ -157,52 +205,82 @@ struct VideoPlayerView: View {
                     isPlaying.toggle()
                 } label: {
                     Image(systemName: isPlaying ? "pause.fill" : "play.fill")
-                        .font(.title2)
+                        .font(.system(size: 24, weight: .bold))
+                        .frame(width: 54, height: 54)
+                        .background(.white.opacity(0.14), in: Circle())
                 }
                 Button { skip(by: 10) } label: {
                     Image(systemName: "goforward.10")
+                        .font(.system(size: 18, weight: .semibold))
                 }
-                Spacer()
-                Text("\(format(currentTime)) / \(format(duration))")
-                    .font(.caption)
-                    .monospacedDigit()
-                    .foregroundStyle(.secondary)
-            }
-            HStack(spacing: 16) {
-                Menu("\(speedLabel)倍速") {
+                if nextEpisode != nil, onSelectEpisode != nil {
+                    Button {
+                        if let next = nextEpisode { onSelectEpisode?(next) }
+                    } label: {
+                        Image(systemName: "forward.end.fill")
+                            .font(.system(size: 17, weight: .semibold))
+                    }
+                }
+                Spacer(minLength: 0)
+                if switchSourceItem != nil {
+                    Button {
+                        showingSourceSwitch = true
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: "arrow.triangle.swap")
+                            Text("换源")
+                        }
+                        .font(.system(size: 13, weight: .semibold))
+                        .padding(.horizontal, 11)
+                        .padding(.vertical, 7)
+                        .background(.white.opacity(0.14), in: Capsule())
+                        .overlay { Capsule().strokeBorder(.white.opacity(0.18), lineWidth: 0.6) }
+                    }
+                }
+                Menu {
                     ForEach([0.5, 0.75, 1.0, 1.25, 1.5, 2.0], id: \.self) { rate in
                         Button("\(rate, specifier: "%g")x") {
                             settings.preferences.speed = rate
                             if !isLongPressing { player?.rate = Float(rate) }
                         }
                     }
-                }
-                Button(settings.preferences.aspectMode == .fit ? "适应" : "填充") {
-                    settings.preferences.aspectMode =
-                        settings.preferences.aspectMode == .fit ? .fill : .fit
-                }
-                if AVPictureInPictureController.isPictureInPictureSupported() {
-                    Button {
-                        togglePictureInPicture()
-                    } label: {
-                        Image(systemName: "pip.enter")
+                    Button(settings.preferences.aspectMode == .fit ? "填充画面" : "适应画面") {
+                        settings.preferences.aspectMode =
+                            settings.preferences.aspectMode == .fit ? .fill : .fit
                     }
-                }
-                Button("音轨/字幕") { showingTracks = true }
-                if switchSourceItem != nil, onSwitchSource != nil {
-                    Button("切换源") { showingSourceSwitch = true }
-                }
-                Spacer()
-                if settings.preferences.sleepTimerMinutes > 0 {
-                    Text("定时 \(settings.preferences.sleepTimerMinutes) 分钟")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                    Button("音轨/字幕") { showingTracks = true }
+                    if AVPictureInPictureController.isPictureInPictureSupported() {
+                        Button("画中画") { togglePictureInPicture() }
+                    }
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                        .font(.system(size: 18, weight: .semibold))
+                        .frame(width: 34, height: 34)
                 }
             }
-            .font(.subheadline)
+            .foregroundStyle(.white)
+            .buttonStyle(.plain)
         }
-        .padding()
-        .buttonStyle(.plain)
+        .padding(.horizontal, 16)
+        .padding(.top, 34)
+        .padding(.bottom, 14)
+        .background {
+            LinearGradient(
+                colors: [.clear, .black.opacity(0.45), .black.opacity(0.82)],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            .ignoresSafeArea(edges: .bottom)
+        }
+        .animation(.easeInOut(duration: 0.2), value: playbackError)
+    }
+
+    private func retryPlayback() {
+        playbackError = nil
+        guard let player else { return }
+        player.seek(to: .zero)
+        player.play()
+        isPlaying = true
     }
 
     private var speedLabel: String {
@@ -219,6 +297,8 @@ struct VideoPlayerView: View {
             player.seek(to: CMTime(seconds: startAt, preferredTimescale: 600))
         }
         if let item = player.currentItem {
+            // Surface播放失败 rather than a silent black screen.
+            watchStatus(item)
             // Upscale (Core Image sharpening approximation) when enabled.
             if settings.preferences.upscale != .off {
                 item.videoComposition = VideoUpscale.videoComposition(for: item.asset, level: settings.preferences.upscale)
@@ -254,14 +334,39 @@ struct VideoPlayerView: View {
         }
     }
 
-    /// On a stall: if source switching is wired up, offer the switch
-    /// sheet right away; otherwise report through the callback.
-    private func handleStall() {
-        if switchSourceItem != nil, onSwitchSource != nil {
-            showingSourceSwitch = true
-        } else {
-            onStalled?()
+    /// Poll the current item's status briefly so a dead link shows a
+    /// readable error (and the 换源 shortcut) instead of a black screen.
+    private func watchStatus(_ item: AVPlayerItem) {
+        statusTask?.cancel()
+        statusTask = Task {
+            for _ in 0..<40 {
+                if Task.isCancelled { return }
+                if item.status == .readyToPlay {
+                    await MainActor.run { playbackError = nil }
+                    return
+                }
+                if item.status == .failed {
+                    let reason = item.error?.localizedDescription ?? "该播放地址无法播放。"
+                    await MainActor.run { playbackError = reason }
+                    return
+                }
+                try? await Task.sleep(nanoseconds: 500_000_000)
+            }
+            await MainActor.run {
+                if item.status != .readyToPlay, playbackError == nil {
+                    playbackError = "加载超时，可能是源地址失效。"
+                }
+            }
         }
+    }
+
+    /// On a stall: report through the callback and show an inline hint
+    /// with 重试 / 换源 actions.
+    private func handleStall() {
+        if playbackError == nil {
+            playbackError = "播放被中断或网络不稳，可重试或换个源。"
+        }
+        onStalled?()
     }
 
     private func handleEnded() {

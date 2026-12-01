@@ -271,6 +271,8 @@ struct VideoDetailView: View {
     @State private var playing: Episode?
     @State private var playingOfflineURL: URL?
     @State private var errorMessage: String?
+    @State private var showingSourcePicker = false
+    @State private var pickedSource: MediaItem?
 
     private var ratingBinding: Binding<Int> {
         Binding(
@@ -340,11 +342,32 @@ struct VideoDetailView: View {
                         switchSourceItem: item,
                         onSwitchSource: { plugin, newEpisode in
                             Task { await switchTo(plugin: plugin, episode: newEpisode) }
+                        },
+                        onPickSource: { picked in
+                            // Leave the player first, then push the new
+                            // source's detail page (give the sheet time to
+                            // dismiss so the push lands).
+                            playing = nil
+                            playingOfflineURL = nil
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
+                                pickedSource = picked
+                            }
                         }
                     )
                 }
                 .onDisappear { playingOfflineURL = nil }
             }
+        }
+        .sheet(isPresented: $showingSourcePicker) {
+            SourceSwitchSheet(item: item) { picked in
+                showingSourcePicker = false
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
+                    pickedSource = picked
+                }
+            }
+        }
+        .navigationDestination(item: $pickedSource) { picked in
+            VideoDetailView(item: picked)
         }
     }
 
@@ -428,6 +451,10 @@ struct VideoDetailView: View {
                 mediaStore.isInWatchlist(item) ? "bookmark.fill" : "bookmark",
                 active: mediaStore.isInWatchlist(item)
             ) { mediaStore.toggleWatchlist(item) }
+
+            iconAction("arrow.triangle.swap", active: false) {
+                showingSourcePicker = true
+            }
 
             if let firstURL = episodes.first?.playURL {
                 ShareLink(item: firstURL) {
