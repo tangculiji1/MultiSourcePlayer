@@ -123,7 +123,7 @@
 		400100000000000000000036 /* PlayerFullScreenViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 400000000000000000000036 /* PlayerFullScreenViewController.swift */; };
 		400100000000000000000037 /* PlayerTransitionAnimator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 400000000000000000000037 /* PlayerTransitionAnimator.swift */; };
 		400100000000000000000038 /* SeekView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 400000000000000000000038 /* SeekView.swift */; };
-		400100000000000000000039 /* VideoPlayerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 400000000000000000000039 /* VideoPlayerView.swift */; };
+		400100000000000000000039 /* KSPlayerViewBase.swift in Sources */ = {isa = PBXBuildFile; fileRef = 400000000000000000000039 /* KSPlayerViewBase.swift */; };
 /* Begin PBXFileReference section */
 		100000000000000000000014 /* MultiSourcePlayer.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = MultiSourcePlayer.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		200000000000000000000001 /* MultiSourcePlayerApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MultiSourcePlayerApp.swift; sourceTree = "<group>"; };
@@ -229,7 +229,7 @@
 		400000000000000000000036 /* PlayerFullScreenViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Video/PlayerFullScreenViewController.swift"; sourceTree = "<group>"; };
 		400000000000000000000037 /* PlayerTransitionAnimator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Video/PlayerTransitionAnimator.swift"; sourceTree = "<group>"; };
 		400000000000000000000038 /* SeekView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Video/SeekView.swift"; sourceTree = "<group>"; };
-		400000000000000000000039 /* VideoPlayerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Video/VideoPlayerView.swift"; sourceTree = "<group>"; };
+		400000000000000000000039 /* KSPlayerViewBase.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Video/KSPlayerViewBase.swift"; sourceTree = "<group>"; };
 /* End PBXFileReference section */		20000000000000000000002C /* PluginSubscription.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PluginSubscription.swift; sourceTree = "<group>"; };
 		20000000000000000000002D /* M3UParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = M3UParser.swift; sourceTree = "<group>"; };
 		20000000000000000000002E /* TVBoxConfig.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TVBoxConfig.swift; sourceTree = "<group>"; };
@@ -337,7 +337,7 @@
 				400000000000000000000036 /* PlayerFullScreenViewController.swift */,
 				400000000000000000000037 /* PlayerTransitionAnimator.swift */,
 				400000000000000000000038 /* SeekView.swift */,
-				400000000000000000000039 /* VideoPlayerView.swift */,
+				400000000000000000000039 /* KSPlayerViewBase.swift */,
 			);
 			path = KSPlayer;
 			sourceTree = "<group>";
@@ -707,7 +707,7 @@
 				400100000000000000000036 /* PlayerFullScreenViewController.swift in Sources */,
 				400100000000000000000037 /* PlayerTransitionAnimator.swift in Sources */,
 				400100000000000000000038 /* SeekView.swift in Sources */,
-				400100000000000000000039 /* VideoPlayerView.swift in Sources */,
+				400100000000000000000039 /* KSPlayerViewBase.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
