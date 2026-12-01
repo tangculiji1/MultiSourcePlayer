@@ -11,11 +11,11 @@ import SwiftUI
 /// MultiSourcePlayer — a generic, free and open-source iOS aggregator
 /// player framework (SwiftUI, iOS 17+).
 ///
-/// The app ships with NO real content sources. The only bundled source
-/// is the sample plugin, which returns public-domain demo items
-/// (Blender Foundation open movies, placeholder manga pages). Real
-/// sources are added by the user as plugins, and every plugin must
-/// respect copyright and the terms of the sites it touches.
+/// The app ships with one built-in content source: a public-domain
+/// library (Blender open movies and classic films from the Internet
+/// Archive, plus public-domain novels). It bundles no other source:
+/// real sources are added by the user as plugins, and every plugin
+/// must respect copyright and the terms of the sites it touches.
 @main
 struct MultiSourcePlayerApp: App {
     @StateObject private var pluginManager = PluginManager()
@@ -23,6 +23,7 @@ struct MultiSourcePlayerApp: App {
     @StateObject private var cacheManager = CacheManager.shared
     @StateObject private var tvBoxManager = TVBoxManager()
     @StateObject private var sourceManager = SourceManager()
+    @StateObject private var downloadManager = DownloadManager()
 
     var body: some Scene {
         WindowGroup {
@@ -32,6 +33,7 @@ struct MultiSourcePlayerApp: App {
                 .environmentObject(cacheManager)
                 .environmentObject(tvBoxManager)
                 .environmentObject(sourceManager)
+                .environmentObject(downloadManager)
         }
     }
 }
