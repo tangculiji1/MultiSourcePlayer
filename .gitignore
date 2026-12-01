@@ -1,0 +1,31 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# MultiSourcePlayer — free and open-source iOS aggregator player framework.
+# See LICENSE for the full GNU GPL v3 text.
+
+# Xcode / Swift
+*.xcworkspace/xcuserdata/
+*.xcodeproj/xcuserdata/
+*.xcodeproj/project.xcworkspace/
+DerivedData/
+*.ipa
+*.dSYM.zip
+*.dSYM
+build/
+
+# Swift Package Manager
+.build/
+Package.resolved
+.swiftpm/
+
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+
+# Plugins installed at runtime (user-supplied .js files)
+/Plugins/Installed/
+
+# Local secrets / signing
+*.mobileprovision
+*.p12
+*.key
