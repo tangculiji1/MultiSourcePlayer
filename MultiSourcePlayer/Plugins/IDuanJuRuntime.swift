@@ -228,7 +228,7 @@ final class IDuanJuRuntime: PluginRuntime {
             guard let current = JSContext.current() else { return nil }
             let n = max(1, Int(count?.toInt32() ?? 16))
             var bytes = [UInt8](repeating: 0, count: n)
-            _ = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
+            for index in bytes.indices { bytes[index] = UInt8.random(in: 0...255) }
             return JSValue(object: bytes.map { String(format: "%02x", $0) }.joined(), in: current)
         }
         cryptoObject.setObject(md5, forKeyedSubscript: "md5" as NSString)
@@ -484,10 +484,12 @@ final class IDuanJuRuntime: PluginRuntime {
         key.withUnsafeBytes { keyBuffer in
             input.withUnsafeBytes { inputBuffer in
                 let call: (UnsafeRawPointer?) -> Void = { ivPointer in
+                    let flags: CCOptions = (padding ? kCCOptionPKCS7Padding : CCOptions(0))
+                        | (cbc ? CCOptions(0) : kCCOptionECBMode)
                     status = CCCrypt(
                         CCOperation(encrypt ? kCCEncrypt : kCCDecrypt),
                         CCAlgorithm(kCCAlgorithmAES),
-                        CCOptions(padding ? kCCOptionPKCS7Padding : 0) | (cbc ? 0 : kCCOptionECBMode),
+                        flags,
                         keyBuffer.baseAddress, key.count,
                         ivPointer,
                         inputBuffer.baseAddress, input.count,
