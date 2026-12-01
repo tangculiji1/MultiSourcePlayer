@@ -192,8 +192,10 @@ struct ShortDramaPage: View {
 
     var body: some View {
         ZStack(alignment: .bottomTrailing) {
-            if let url = episode.playURL, let player {
-                VideoPlayer(player: player)
+            if let player {
+                // Same self-drawn surface as the full player: no AVKit chrome,
+                // fill/fit under our control.
+                PlayerSurface(player: player, fills: false)
                     .ignoresSafeArea()
                     .onChange(of: isActive) { _, active in
                         if active { player.play() } else { player.pause() }
