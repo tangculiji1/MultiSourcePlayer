@@ -1,6 +1,7 @@
 /**
  * MultiSourcePlayer plugin API — TypeScript definitions.
  * SPDX-License-Identifier: GPL-3.0-only
+ * Fix 2026-12-01: sample resource paths in project.pbxproj corrected to ../../Plugins/.
  *
  * A plugin is a single JavaScript file (plus a manifest JSON) that
  * implements the functions below. It runs inside a sandboxed JS engine:
