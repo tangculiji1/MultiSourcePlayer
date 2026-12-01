@@ -50,6 +50,10 @@
 		300000000000000000000029 /* NovelReaderView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000038 /* NovelReaderView.swift */; };
 		30000000000000000000002A /* LiveModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000039 /* LiveModels.swift */; };
 		30000000000000000000002B /* LiveView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20000000000000000000003A /* LiveView.swift */; };
+		30000000000000000000002C /* PublicDomainLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20000000000000000000003B /* PublicDomainLibrary.swift */; };
+		30000000000000000000002D /* DesignSystem.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20000000000000000000003C /* DesignSystem.swift */; };
+		30000000000000000000002E /* HomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20000000000000000000003D /* HomeView.swift */; };
+		30000000000000000000002F /* DownloadManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20000000000000000000003E /* DownloadManager.swift */; };
 
 
 /* Begin PBXFileReference section */
@@ -112,6 +116,10 @@
 		200000000000000000000038 /* NovelReaderView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NovelReaderView.swift; sourceTree = "<group>"; };
 		200000000000000000000039 /* LiveModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveModels.swift; sourceTree = "<group>"; };
 		20000000000000000000003A /* LiveView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveView.swift; sourceTree = "<group>"; };
+		20000000000000000000003B /* PublicDomainLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PublicDomainLibrary.swift; sourceTree = "<group>"; };
+		20000000000000000000003C /* DesignSystem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DesignSystem.swift; sourceTree = "<group>"; };
+		20000000000000000000003D /* HomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeView.swift; sourceTree = "<group>"; };
+		20000000000000000000003E /* DownloadManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DownloadManager.swift; sourceTree = "<group>"; };
 
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -166,6 +174,7 @@
 			isa = PBXGroup;
 			children = (
 				200000000000000000000003 /* Models.swift */,
+				20000000000000000000003B /* PublicDomainLibrary.swift */,
 			);
 			path = Models;
 			sourceTree = "<group>";
@@ -194,6 +203,7 @@
 				200000000000000000000008 /* CacheManager.swift */,
 				200000000000000000000030 /* SourceManager.swift */,
 				200000000000000000000031 /* PinyinSearch.swift */,
+				20000000000000000000003E /* DownloadManager.swift */,
 			);
 			path = Services;
 			sourceTree = "<group>";
@@ -209,6 +219,8 @@
 				20000000000000000000000E /* PluginManagerView.swift */,
 				20000000000000000000000F /* SettingsView.swift */,
 				200000000000000000000032 /* SourcesView.swift */,
+				20000000000000000000003C /* DesignSystem.swift */,
+				20000000000000000000003D /* HomeView.swift */,
 			);
 			path = Views;
 			sourceTree = "<group>";
@@ -405,6 +417,10 @@
 				300000000000000000000029 /* NovelReaderView.swift in Sources */,
 				30000000000000000000002A /* LiveModels.swift in Sources */,
 				30000000000000000000002B /* LiveView.swift in Sources */,
+				30000000000000000000002C /* PublicDomainLibrary.swift in Sources */,
+				30000000000000000000002D /* DesignSystem.swift in Sources */,
+				30000000000000000000002E /* HomeView.swift in Sources */,
+				30000000000000000000002F /* DownloadManager.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
