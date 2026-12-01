@@ -1,1 +1,18 @@
-bW9kdWxlIENRdWlja0pTIHsKICAgIGhlYWRlciAiY3V0aWxzLmgiCiAgICBoZWFkZXIgInF1aWNranMuaCIKICAgIC8qIFgtbWFjcm8gZGF0YSBoZWFkZXJzOiB0aGV5IG9ubHkgbWFrZSBzZW5zZSB3aGVuIHRleHR1YWxseSBpbmNsdWRlZAogICAgICAgZnJvbSBxdWlja2pzLmMgd2l0aCBhIGNhbGxlci1kZWZpbmVkIERFRi9GTVQgbWFjcm8gKHRoZXkgZXhwYW5kIHRvCiAgICAgICBlbnVtIGVudHJpZXMgLyBzdHJpbmcgbGl0ZXJhbHMpLiBBcyByZWd1bGFyIG1vZHVsZSBoZWFkZXJzIENsYW5nCiAgICAgICBwYXJzZXMgdGhlbSBzdGFuZGFsb25lIChERUYgdW5kZWZpbmVkKSBhbmQgdGV4dHVhbCAjaW5jbHVkZSBvZiB0aGVtCiAgICAgICBpbnNpZGUgcXVpY2tqcy5jIGJyZWFrcywgZmFpbGluZyB0aGUgYnVpbGQgd2l0aCAyMCBlcnJvcnMgYXQKICAgICAgIHF1aWNranMuYzoxMTAzLTExMzQuICJ0ZXh0dWFsIGhlYWRlciIga2VlcHMgdGhlbSBpbiB0aGUgbW9kdWxlIGJ1dAogICAgICAgZm9yY2VzIHRleHR1YWwgaW5jbHVzaW9uIGF0IGVhY2ggI2luY2x1ZGUgc2l0ZS4gKi8KICAgIHRleHR1YWwgaGVhZGVyICJxdWlja2pzLWF0b20uaCIKICAgIHRleHR1YWwgaGVhZGVyICJxdWlja2pzLW9wY29kZS5oIgogICAgaGVhZGVyICJsaWJyZWdleHAuaCIKICAgIGhlYWRlciAibGlidW5pY29kZS5oIgogICAgaGVhZGVyICJkdG9hLmgiCiAgICBoZWFkZXIgImxpc3QuaCIKICAgIGV4cG9ydCAqCn0K
+module CQuickJS {
+    header "cutils.h"
+    header "quickjs.h"
+    /* X-macro data headers: they only make sense when textually included
+       from quickjs.c with a caller-defined DEF/FMT macro (they expand to
+       enum entries / string literals). As regular module headers Clang
+       parses them standalone (DEF undefined) and textual #include of them
+       inside quickjs.c breaks, failing the build with 20 errors at
+       quickjs.c:1103-1134. "textual header" keeps them in the module but
+       forces textual inclusion at each #include site. */
+    textual header "quickjs-atom.h"
+    textual header "quickjs-opcode.h"
+    header "libregexp.h"
+    header "libunicode.h"
+    header "dtoa.h"
+    header "list.h"
+    export *
+}
