@@ -292,15 +292,17 @@ final class PluginManager: ObservableObject {
 
     func playURL(episodeId: String, on plugin: InstalledPlugin) async throws -> URL {
         if plugin.manifest.engine == "iduanju" {
-            // Episode ids are `seriesId|episodeId` (see IDuanJuAdapter).
+            // Episode ids are `seriesId|episodeId#position` (see
+            // IDuanJuAdapter; the position suffix keeps them unique).
             let parts = episodeId.split(separator: "|", maxSplits: 1).map(String.init)
             guard parts.count == 2 else {
                 throw PluginError.invalidResponse("i短剧 集器的 episodeId 不是 series|episode 形式")
             }
+            let rawEpisodeId = parts[1].split(separator: "#", maxSplits: 1).first.map(String.init) ?? parts[1]
             let raw = try await callJSON(
                 "play",
                 on: plugin,
-                arguments: [["id": parts[0], "episodeId": parts[1]]]
+                arguments: [["id": parts[0], "episodeId": rawEpisodeId]]
             )
             guard let url = IDuanJuAdapter.playURL(from: raw) else {
                 throw PluginError.invalidResponse("插件没有返回播放地址：\(episodeId)")

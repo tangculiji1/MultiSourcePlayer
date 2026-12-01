@@ -263,7 +263,10 @@ enum IDuanJuAdapter {
             let playURL = string(entry["url"]).flatMap { URL(string: $0) }
             let duration = (entry["duration"] as? NSNumber)?.doubleValue
             out.append(Episode(
-                id: "\(mediaId)|\(episodeId)",
+                // A plugin may reuse the same episode id across lines, and
+                // duplicate ids crash SwiftUI's ForEach/TabView, so the
+                // position is part of the identity. Playback strips it.
+                id: "\(mediaId)|\(episodeId)#\(index)",
                 mediaId: mediaId,
                 index: index,
                 title: title,

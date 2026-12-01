@@ -322,7 +322,7 @@ struct EpisodeListSheet: View {
 
     var body: some View {
         NavigationStack {
-            List(Array(episodes.enumerated()), id: \.element.id) { index, episode in
+            List(Array(episodes.enumerated()), id: \.offset) { index, episode in
                 Button {
                     currentIndex = index
                     dismiss()

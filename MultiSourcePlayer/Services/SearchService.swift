@@ -236,7 +236,6 @@ final class SearchService: ObservableObject {
 /// Loads one category page from every enabled plugin that serves the
 /// requested kind, for the browse grids.
 @MainActor
-@MainActor
 final class ListingService: ObservableObject {
     @Published private(set) var items: [MediaItem] = []
     @Published private(set) var isLoading = false
