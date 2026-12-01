@@ -28,7 +28,7 @@ public extension NSDraggingInfo {
     }
 }
 
-open class MacVideoPlayerView: VideoPlayerView {
+open class MacVideoPlayerView: KSPlayerViewBase {
     override open func customizeUIComponents() {
         super.customizeUIComponents()
         registerForDraggedTypes([.nsFilenames, .nsURL, .string])

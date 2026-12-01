@@ -29,7 +29,7 @@ public protocol LoadingIndector {
 extension UIActivityIndicatorView: LoadingIndector {}
 #endif
 // swiftlint:disable type_body_length file_length
-open class VideoPlayerView: PlayerView {
+open class KSPlayerViewBase: PlayerView {
     private var delayItem: DispatchWorkItem?
     /// Gesture used to show / hide control view
     public let tapGesture = UITapGestureRecognizer()
@@ -477,7 +477,7 @@ open class VideoPlayerView: PlayerView {
 
 // MARK: - Action Response
 
-extension VideoPlayerView {
+extension KSPlayerViewBase {
     @available(iOS 14.0, tvOS 15.0, *)
     func buildMenusForButtons() {
         #if !os(tvOS)
@@ -534,7 +534,7 @@ extension VideoPlayerView {
 
 // MARK: - playback rate, definitions, audio and video tracks change
 
-public extension VideoPlayerView {
+public extension KSPlayerViewBase {
     private func changeAudioVideo(_ type: PlayerButtonType, button _: UIButton) {
         guard let tracks = playerLayer?.player.tracks(mediaType: type == .audioSwitch ? .audio : .video) else {
             return
@@ -635,7 +635,7 @@ public extension VideoPlayerView {
 
 // MARK: - seekToView
 
-public extension VideoPlayerView {
+public extension KSPlayerViewBase {
     /**
      Call when User use the slide to seek function
 
@@ -656,7 +656,7 @@ public extension VideoPlayerView {
 
 // MARK: - private functions
 
-extension VideoPlayerView {
+extension KSPlayerViewBase {
     @objc private func panGestureAction(_ pan: UIPanGestureRecognizer) {
         // 播放结束时，忽略手势,锁屏状态忽略手势
         guard !replayButton.isSelected, !isLock else { return }

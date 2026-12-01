@@ -11,7 +11,7 @@ import CoreServices
 import MediaPlayer
 import UIKit
 
-open class IOSVideoPlayerView: VideoPlayerView {
+open class IOSVideoPlayerView: KSPlayerViewBase {
     private weak var originalSuperView: UIView?
     private var originalframeConstraints: [NSLayoutConstraint]?
     private var originalFrame = CGRect.zero
