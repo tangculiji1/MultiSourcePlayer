@@ -484,8 +484,10 @@ final class IDuanJuRuntime: PluginRuntime {
         key.withUnsafeBytes { keyBuffer in
             input.withUnsafeBytes { inputBuffer in
                 let call: (UnsafeRawPointer?) -> Void = { ivPointer in
-                    let flags: CCOptions = (padding ? kCCOptionPKCS7Padding : CCOptions(0))
-                        | (cbc ? CCOptions(0) : kCCOptionECBMode)
+                    // kCCOption* come in as Int in the iOS SDK; build the
+                    // flag mask as Int, then hand CCCrypt its CCOptions.
+                    let mask = (padding ? kCCOptionPKCS7Padding : 0) | (cbc ? 0 : kCCOptionECBMode)
+                    let flags = CCOptions(mask)
                     status = CCCrypt(
                         CCOperation(encrypt ? kCCEncrypt : kCCDecrypt),
                         CCAlgorithm(kCCAlgorithmAES),
