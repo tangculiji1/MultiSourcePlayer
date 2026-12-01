@@ -407,7 +407,7 @@ struct InfoCardView: View {
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
             Image(systemName: icon)
-                .foregroundStyle(.accent)
+                .foregroundStyle(Color.accentColor)
             VStack(alignment: .leading, spacing: 4) {
                 Text(title).font(.subheadline).bold()
                 Text(message)
