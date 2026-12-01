@@ -1,0 +1,279 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// MultiSourcePlayer — free and open-source iOS aggregator player framework.
+// Copyright (C) 2026 MultiSourcePlayer contributors.
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+
+import AVKit
+import SwiftUI
+
+// MARK: - Short drama feed (vertical swipe)
+
+/// Full-screen vertical feed: one episode per page, swipe up/down to
+/// move. Only the visible page plays; the neighbours are preloaded by
+/// AVPlayer's own buffering. Double-tap to like, tap the title for the
+/// episode list.
+struct ShortDramaFeedView: View {
+    @EnvironmentObject private var pluginManager: PluginManager
+    @EnvironmentObject private var mediaStore: MediaStore
+    @StateObject private var listing = ListingService()
+
+    @State private var episodes: [Episode] = []
+    @State private var currentIndex = 0
+    @State private var liked: Set<String> = []
+    @State private var followed: Set<String> = []
+    @State private var showingEpisodes = false
+    @State private var selectedMedia: MediaItem?
+    @State private var isLoading = false
+
+    var body: some View {
+        NavigationStack {
+            ZStack {
+                if episodes.isEmpty {
+                    emptyState
+                } else {
+                    TabView(selection: $currentIndex) {
+                        ForEach(Array(episodes.enumerated()), id: \.element.id) { index, episode in
+                            ShortDramaPage(
+                                episode: episode,
+                                isActive: index == currentIndex,
+                                isLiked: liked.contains(episode.id),
+                                isFollowed: followed.contains(episode.mediaId),
+                                onLike: { liked.toggle(episode.id) },
+                                onFollow: { followed.toggle(episode.mediaId) },
+                                onShowEpisodes: { showingEpisodes = true },
+                                onAdvance: {
+                                    if currentIndex + 1 < episodes.count {
+                                        currentIndex += 1
+                                    }
+                                }
+                            )
+                            .tag(index)
+                        }
+                    }
+                    .tabViewStyle(.page(indexDisplayMode: .never))
+                    .ignoresSafeArea()
+                }
+            }
+            .navigationTitle("短剧")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { Task { await load() } } label: {
+                        Image(systemName: "arrow.clockwise")
+                    }
+                }
+            }
+            .sheet(isPresented: $showingEpisodes) {
+                EpisodeListSheet(episodes: episodes, currentIndex: $currentIndex)
+            }
+            .task { await load() }
+        }
+    }
+
+    private var emptyState: some View {
+        VStack(spacing: 12) {
+            if isLoading {
+                ProgressView()
+                Text("正在加载短剧…").foregroundStyle(.secondary)
+            } else {
+                Image(systemName: "film.stack")
+                    .font(.largeTitle)
+                    .foregroundStyle(.secondary)
+                Text("还没有短剧")
+                    .font(.headline)
+                Text("安装一个提供短剧的插件后，这里会出现内容。\n自带的示例插件只包含公有领域演示视频。")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+            }
+        }
+        .padding()
+    }
+
+    /// Load short dramas from every enabled plugin, then take the first
+    /// title's episodes as the feed. (A production feed would interleave
+    /// titles; the episode-list sheet lets the user switch titles.)
+    private func load() async {
+        listing.bind(to: pluginManager)
+        isLoading = true
+        defer { isLoading = false }
+        await listing.load(kind: .shortDrama)
+        guard let first = listing.items.first,
+              let plugin = pluginManager.enabledPlugins.first(where: { $0.id == first.pluginId }) else {
+            episodes = []
+            return
+        }
+        selectedMedia = first
+        mediaStore.recordView(first)
+        episodes = (try? await pluginManager.episodes(id: first.id, on: plugin)) ?? []
+        currentIndex = 0
+    }
+}
+
+// MARK: - One page of the feed
+
+struct ShortDramaPage: View {
+    var episode: Episode
+    var isActive: Bool
+    var isLiked: Bool
+    var isFollowed: Bool
+    var onLike: () -> Void
+    var onFollow: () -> Void
+    var onShowEpisodes: () -> Void
+    var onAdvance: (() -> Void)? = nil
+
+    @State private var player: AVPlayer?
+    @State private var showUI = true
+    @State private var isLongPressing = false
+    @StateObject private var gestureState = PlayerGestureState()
+    @ObservedObject private var settings = PlaybackSettingsStore.shared
+
+    var body: some View {
+        ZStack(alignment: .bottomTrailing) {
+            if let url = episode.playURL, let player {
+                VideoPlayer(player: player)
+                    .ignoresSafeArea()
+                    .onChange(of: isActive) { _, active in
+                        if active { player.play() } else { player.pause() }
+                    }
+                    .onAppear { if isActive { player.play() } }
+                    .onDisappear { player.pause() }
+            } else {
+                Color.black
+            }
+
+            // Right-hand action rail.
+            if showUI {
+                VStack(spacing: 20) {
+                    Button(action: onLike) {
+                        actionIcon(systemName: isLiked ? "heart.fill" : "heart",
+                                   tint: isLiked ? .red : .white)
+                    }
+                    Button(action: onFollow) {
+                        actionIcon(systemName: isFollowed ? "person.fill.checkmark" : "plus.circle",
+                                   tint: .white)
+                    }
+                    Button(action: onShowEpisodes) {
+                        actionIcon(systemName: "list.bullet", tint: .white)
+                    }
+                }
+                .padding(.trailing, 12)
+                .padding(.bottom, 96)
+            }
+
+            // Bottom caption.
+            if showUI {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(episode.title)
+                        .font(.headline)
+                        .foregroundStyle(.white)
+                    if let duration = episode.duration {
+                        Text("第 \(episode.index + 1) 集 · \(Int(duration)) 秒")
+                            .font(.subheadline)
+                            .foregroundStyle(.white.opacity(0.8))
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding()
+                .padding(.bottom, 48)
+            }
+        }
+        .playerGestures(
+            state: gestureState,
+            onSeekLeft: { skip(by: -10) },
+            onSeekRight: { skip(by: 10) },
+            onLongPressChanged: { pressing in
+                isLongPressing = pressing
+                gestureState.isLongPressing = pressing
+                player?.rate = pressing ? 2.0 : 1.0
+            },
+            onBrightnessChanged: { _ in },
+            onVolumeChanged: { _ in },
+            onPinchToggle: { }
+        )
+        .onTapGesture { showUI.toggle() }
+        .onAppear {
+            guard let url = episode.playURL else { return }
+            player = AVPlayer(url: url)
+            player?.actionAtItemEnd = .none
+            // Episode end: advance when auto-play-next is on, otherwise
+            // loop the short episode while its page is visible.
+            NotificationCenter.default.addObserver(
+                forName: .AVPlayerItemDidPlayToEndTime,
+                object: player?.currentItem,
+                queue: .main
+            ) { _ in
+                if settings.preferences.autoPlayNext, let onAdvance {
+                    onAdvance()
+                } else {
+                    player?.seek(to: .zero)
+                    if isActive { player?.play() }
+                }
+            }
+        }
+        .onDisappear { player?.pause() }
+    }
+
+    private func skip(by seconds: Double) {
+        guard let player else { return }
+        let current = player.currentTime().seconds
+        guard current.isFinite else { return }
+        let target = max(0, current + seconds)
+        player.seek(to: CMTime(seconds: target, preferredTimescale: 600))
+    }
+
+    private func actionIcon(systemName: String, tint: Color) -> some View {
+        Image(systemName: systemName)
+            .font(.title2)
+            .foregroundStyle(tint)
+            .frame(width: 44, height: 44)
+            .background(.black.opacity(0.35))
+            .clipShape(Circle())
+    }
+}
+
+// MARK: - Episode list sheet
+
+struct EpisodeListSheet: View {
+    var episodes: [Episode]
+    @Binding var currentIndex: Int
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            List(Array(episodes.enumerated()), id: \.element.id) { index, episode in
+                Button {
+                    currentIndex = index
+                    dismiss()
+                } label: {
+                    HStack {
+                        Text("第 \(episode.index + 1) 集")
+                        Text(episode.title).foregroundStyle(.secondary)
+                        Spacer()
+                        if index == currentIndex {
+                            Image(systemName: "checkmark")
+                        }
+                    }
+                }
+            }
+            .navigationTitle("选集")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("关闭") { dismiss() }
+                }
+            }
+        }
+    }
+}
+
+// MARK: - Small set helpers
+
+private extension Set where Element == String {
+    mutating func toggle(_ element: String) {
+        if contains(element) { remove(element) } else { insert(element) }
+    }
+}
