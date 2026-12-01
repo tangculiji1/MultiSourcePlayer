@@ -7,9 +7,9 @@
 
 ## 重要声明 / Important notice
 
-**本应用不自带任何真实内容源。** 随应用内置的唯一插件是 `Plugins/Examples/sample-public-domain.js`，它只返回公有领域演示内容：Blender Foundation 开源电影（Big Buck Bunny、Sintel、Tears of Steel，Google 公共示例桶）和占位漫画页（picsum.photos 占位图）。不含任何盗版资源、不含任何第三方正版/盗版站点的抓取器、不含真实内容站 URL。
+**本应用不自带任何真实内容源。** 应用内置的唯一内容是公有领域片库（`MultiSourcePlayer/Models/PublicDomainLibrary.swift`）：9 部公有领域电影（Blender 开源电影 + Internet Archive 经典老电影）和 4 部 Project Gutenberg 公有领域小说，全部链接在 2026-12-01 用 `curl -I` 验证过返回 200。另有一个内置示例插件 `Plugins/Examples/sample-public-domain.js`，只返回公有领域演示内容（Blender Foundation 开源电影和占位漫画页 picsum.photos）。不含任何盗版资源、不含任何第三方正版/盗版站点的抓取器、不含真实内容站 URL。
 
-**This app ships with NO real content sources.** The only bundled plugin returns public-domain demo items only (Blender Foundation open movies and placeholder manga pages). No pirated sources, no scrapers for copyrighted sites, no real third-party source URLs are included.
+**This app ships with NO real content sources.** The only bundled content is a public-domain library (9 public-domain films and 4 Project Gutenberg novels, all links verified HTTP 200 on 2026-12-01) plus a sample plugin returning public-domain demo items only. No pirated sources, no scrapers for copyrighted sites, no real third-party source URLs are included.
 
 插件作者必须遵守版权法和各网站的使用条款：不要写抓取受版权保护的短剧、视频或漫画的插件，也不要分发这类插件。
 
@@ -19,15 +19,24 @@ Plugin authors must respect copyright and each site's terms of use. Do not write
 
 | Tab | 内容 |
 | --- | --- |
+| 首页 | 精选大横幅（Hero）、继续观看（带进度条）、精选推荐、海报卡片、类型筛选 + 排序（最新/标题/片长）、插件精选；骨架加载、空状态 |
 | 短剧 | 竖屏上下滑动信息流（`TabView` 分页），AVPlayer 播放，点赞/关注、选集列表；双击快进/快退、长按 2 倍速、点按显隐 UI、上下滑动调亮度/音量、捏合切换适应/填充、播完自动下一集 |
-| 视频 | 网格浏览 + 分类 + 详情 + AVPlayer（播放/暂停、±10 秒、进度条、断点续播、倍速、画幅、画中画、音轨/字幕切换、睡眠定时、卡顿时切换源） |
-| 漫画 | 书库网格 + 章节列表 + 竖向滚动阅读器，页面缓存 + 预取 + 阅读进度保存 |
-| 小说 | 本地 TXT/EPUB 导入、章节切分、分页/滚动两种阅读模式、字号/主题、TTS 朗读、离线缓存；Legado 兼容书源规则模型（不内置任何书源） |
+| 视频 | 公有领域片库 + 插件视频网格浏览 + 分类 + 类型筛选 + 排序 + 详情 + AVPlayer（播放/暂停、±10 秒、进度条、断点续播、倍速、画幅、画中画、音轨/字幕切换、睡眠定时、卡顿时切换源）；详情页支持加入片单、本地评分、下载离线、分享 |
+| 漫画 | 书库网格 + 章节列表 + 竖向滚动阅读器，页面缓存 + 预取 + 阅读进度保存；演示漫画说明卡片 |
+| 小说 | 公有领域在线书库（下载后离线读）+ 本地 TXT/EPUB 导入、章节切分、分页/滚动两种阅读模式、字号/主题、TTS 朗读、离线缓存；Legado 兼容书源规则模型（不内置任何书源） |
 | 直播 | M3U 频道导入、分组/收藏、EPG 节目单（XMLTV）、复用视频播放器 |
-| 搜索 | 跨所有已启用插件聚合搜索，拼音/首字母/模糊匹配，各源进度可见、可取消、可达结果优先，插件失败互不影响 |
-| 我的 | 收藏、观看历史、继续观看、插件管理、源管理、设置（清缓存、许可证） |
+| 搜索 | 跨所有已启用插件聚合搜索 + 内置公有领域片库本地搜索，拼音/首字母/模糊匹配，各源进度可见、可取消、可达结果优先，插件失败互不影响 |
+| 我的 | 继续观看、我的片单、我的下载（离线播放）、收藏、观看历史、插件管理、源管理、设置（清缓存、许可证） |
 
-> 注意：iOS 的 Tab 栏最多显示 5 个 Tab，多出的会收进「更多」。7 个 Tab 的顺序是短剧、视频、漫画、小说、直播、搜索、我的，前三个和原来一样。
+> 注意：iOS 的 Tab 栏最多显示 5 个 Tab，多出的会收进「更多」。8 个 Tab 的顺序是首页、短剧、视频、漫画、小说、直播、搜索、我的。
+
+### 公有领域片库 / Public-domain library
+
+内置片库（`MultiSourcePlayer/Models/PublicDomainLibrary.swift`）的全部内容都是公有领域，来源只有两处：Internet Archive（视频）和 Project Gutenberg（小说，经 GITenberg 镜像，见下）。每个链接在写入代码前都用 `curl -I` 验证过返回 200，验证失败的没有写进来。
+
+- **电影（9 部，Internet Archive 直链）**：Big Buck Bunny、Sintel、Tears of Steel、Elephants Dream（Blender 开源电影）；Night of the Living Dead（1968）、The General（1926）、Nosferatu（1922）、Metropolis（1927）、A Trip to the Moon（1902）。
+- **小说（4 部，Project Gutenberg 纯文本）**：Pride and Prejudice（1342）、The Adventures of Sherlock Holmes（1661）、Moby-Dick（2701）、Alice's Adventures in Wonderland（11）。
+- **两处如实说明的替换**：Blender 电影改用 archive.org 镜像而非 Google 公共示例桶——因为示例桶在部分网络下返回 403；小说正文走 GITenberg 镜像（raw.githubusercontent.com/GITenberg/…）而非 gutenberg.org 直链——因为 2026-12-01 当天 gutenberg.org 在维护（503），而 Internet Archive 的 Pride and Prejudice 与 Moby-Dick 的 `_djvu.txt` 返回 401。小说的 Gutenberg 官方编号保留在代码里，可随时换回 `https://www.gutenberg.org/ebooks/<编号>`。
 
 插件系统：从本地 `.js` 文件或 `https` URL 安装插件，可启用/禁用/删除；每个插件在独立的沙箱 JS 运行时中运行（见下）。插件清单 v2（idj1 兼容）增加了 `pluginType`（video / shortdrama / comic / live / novel）、`allowedDomains`（声明的域名白名单，内网/IP 直连一律拒绝）、`sha256`（安装时校验）和可选的 `ed25519Signature`（作者签名，未提供公钥时只标记未验证，不伪造验证）。
 
@@ -86,7 +95,7 @@ Plugin authors must respect copyright and each site's terms of use. Do not write
 ```
 ┌─────────────────────────────────────────────────────────┐
 │ SwiftUI Views (7 tabs)                                   │
-│  ContentView (短剧/视频/漫画/小说/直播/搜索/我的)          │
+│  ContentView (首页/短剧/视频/漫画/小说/直播/搜索/我的)      │
 │  ├─ ShortDramaFeedView ── VideoPlayer (AVKit + 手势)      │
 │  ├─ VideoBrowserView ── VideoDetailView ── VideoPlayerView│
 │  ├─ MangaLibraryView ── MangaDetailView ── MangaReaderView│
@@ -103,7 +112,7 @@ Plugin authors must respect copyright and each site's terms of use. Do not write
 │  PluginManager ── SearchService / ListingService         │
 │  SourceManager (插件+TVBox 统一源管理) · PinyinSearch     │
 │  TVBoxManager (CMS/T4/JS 配置 + 测速)                     │
-│  MediaStore (收藏/历史/断点，JSON)                        │
+│  MediaStore (收藏/历史/断点/片单/评分，JSON) · DownloadManager │
 │  CacheManager (URLCache + 漫画页面文件缓存，256 MiB)       │
 ├─────────────────────────────────────────────────────────┤
 │ Plugin sandbox                                           │
@@ -126,6 +135,7 @@ MultiSourcePlayer.xcodeproj/        Xcode 工程
 MultiSourcePlayer/
   App/          MultiSourcePlayerApp.swift, ContentView.swift
   Models/       Models.swift (MediaItem, Episode, Chapter, MangaPage,
+                PublicDomainLibrary.swift (内置公有领域片库：9 部电影 + 4 本小说)
                 PluginManifest v2, SearchResult, SourceCategory,
                 LiveChannel, EPGProgram, …)
   Plugins/      PluginManager.swift, PluginRuntime.swift, QuickJSEngine.swift
@@ -138,10 +148,10 @@ MultiSourcePlayer/
   Live/         LiveModels.swift, LiveView.swift
   DemoManga/    page1–3.png（本地占位漫画页，已加入工程 Resources）
   Services/     MediaStore.swift, SearchService.swift, CacheManager.swift,
-                SourceManager.swift, PinyinSearch.swift
+                SourceManager.swift, PinyinSearch.swift, DownloadManager.swift
   Views/        VideoPlayerView, ShortDramaPlayerView, VideoBrowserView,
                 MangaLibraryView, SearchView, PluginManagerView, SettingsView,
-                SourcesView
+                SourcesView, HomeView, DesignSystem (共享 UI 组件)
   Assets.xcassets/  Info.plist
 Plugins/
   plugin-api.d.ts                   插件 API 的 TypeScript 定义
@@ -156,7 +166,7 @@ THIRD_PARTY_NOTICES.md              上游项目致谢与许可证说明
 1. 需要 macOS + Xcode 15 或更高版本（**本项目不能在 Linux 上编译**，它是 Xcode 工程；本仓库的 Linux 环境只能做文件检查）。
 2. 双击 `MultiSourcePlayer.xcodeproj`，或 `open MultiSourcePlayer.xcodeproj`。
 3. 选择一个 iOS 17+ 的模拟器或真机，`⌘R` 运行。
-4. 首次启动会自动安装内置示例插件，短剧/视频/漫画三个 Tab 都有演示内容；小说 Tab 需要自己导入本地 TXT/EPUB，直播 Tab 需要自己导入 M3U。
+4. 首次启动会自动安装内置示例插件；首页、视频 Tab 直接就有 9 部公有领域电影可看，小说 Tab 可在线下载 4 部公有领域小说；短剧/漫画 Tab 有演示内容；直播 Tab 需要自己导入 M3U。
 
 ## 用 GitHub Actions 打 IPA（没有 Mac 也能打）/ Build IPA with GitHub Actions
 
@@ -222,6 +232,6 @@ This project is licensed under the **GNU General Public License v3.0**. See `LIC
 
 ## 演示内容说明 / Demo-only content
 
-- 视频：Big Buck Bunny / Sintel / Tears of Steel，`https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/…`（Google 公共示例视频，Blender Foundation 开源电影）。
+- 视频：9 部公有领域电影，Internet Archive 直链（见「公有领域片库」一节）；示例插件里另有 Big Buck Bunny / Sintel / Tears of Steel 的 Google 公共示例桶链接，仅作插件演示。
 - 漫画：`https://picsum.photos/seed/…` 占位图，仅用于演示阅读器。
 - 除此之外没有任何内置内容源、账号、Token 或凭据。
