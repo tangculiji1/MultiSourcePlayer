@@ -236,9 +236,11 @@ final class SearchService: ObservableObject {
 /// Loads one category page from every enabled plugin that serves the
 /// requested kind, for the browse grids.
 @MainActor
+@MainActor
 final class ListingService: ObservableObject {
     @Published private(set) var items: [MediaItem] = []
     @Published private(set) var isLoading = false
+    @Published private(set) var lastError: String?
 
     private var pluginManager: PluginManager?
 
@@ -270,5 +272,6 @@ final class ListingService: ObservableObject {
         }
         var seen = Set<String>()
         items = loaded.filter { seen.insert($0.pluginId + "/" + $0.id).inserted }
+        lastError = plugins.isEmpty ? nil : (items.isEmpty ? "这些源没有返回内容，可能是插件需要登录或暂时不可用。" : nil)
     }
 }
