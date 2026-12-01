@@ -30,24 +30,33 @@ struct MangaLibraryView: View {
                             .foregroundStyle(.secondary)
                         Text("还没有漫画")
                             .font(.headline)
-                        Text("安装一个提供漫画的插件后，这里会出现内容。")
+                        Text("安装一个提供漫画的插件后，这里会出现内容。\n自带的示例插件只有占位漫画，没有真实漫画内容。")
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                             .multilineTextAlignment(.center)
                     }
                     .padding()
                 } else {
-                    LazyVGrid(columns: columns, spacing: 16) {
-                        ForEach(listing.items) { item in
-                            Button { selected = item } label: {
-                                VStack(alignment: .leading, spacing: 6) {
-                                    CoverImage(url: item.coverURL, width: 110, height: 150)
-                                    Text(item.title)
-                                        .font(.subheadline)
-                                        .lineLimit(2)
+                    VStack(spacing: 16) {
+                        InfoCardView(
+                            icon: "info.circle",
+                            title: "关于演示漫画",
+                            message: "示例插件的占位漫画只有 3 页本地演示图（DemoManga），用来试读器。真实漫画请通过插件添加；本应用不捆绑任何漫画源。"
+                        )
+                        LazyVGrid(columns: columns, spacing: 16) {
+                            ForEach(listing.items) { item in
+                                Button { selected = item } label: {
+                                    VStack(alignment: .leading, spacing: 6) {
+                                        CoverImage(url: item.coverURL, width: 110, height: 150)
+                                            .clipShape(RoundedRectangle(cornerRadius: 10))
+                                            .shadow(color: .black.opacity(0.15), radius: 5, x: 0, y: 3)
+                                        Text(item.title)
+                                            .font(.subheadline)
+                                            .lineLimit(2)
+                                    }
                                 }
+                                .buttonStyle(.plain)
                             }
-                            .buttonStyle(.plain)
                         }
                     }
                     .padding()
@@ -98,10 +107,16 @@ struct MangaDetailView: View {
                         if let description = item.description {
                             Text(description).font(.subheadline).lineLimit(4)
                         }
-                        Button(mediaStore.isFavorite(item) ? "已收藏" : "收藏") {
-                            mediaStore.toggleFavorite(item)
+                        HStack(spacing: 12) {
+                            Button(mediaStore.isFavorite(item) ? "已收藏" : "收藏") {
+                                mediaStore.toggleFavorite(item)
+                            }
+                            .buttonStyle(.bordered)
+                            Button(mediaStore.isInWatchlist(item) ? "已在片单" : "加入片单") {
+                                mediaStore.toggleWatchlist(item)
+                            }
+                            .buttonStyle(.bordered)
                         }
-                        .buttonStyle(.bordered)
                     }
                 }
             }
