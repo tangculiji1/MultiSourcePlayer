@@ -8,56 +8,15 @@
 
 import AVFAudio
 import AVKit
+import Combine
 import MediaPlayer
 import SwiftUI
 import UIKit
 
-// MARK: - Render surface
-//
-// YingXia draws the picture itself in an AVPlayerLayer and paints every
-// control above it, instead of handing the screen to AVKit's `VideoPlayer`
-// (whose chrome cannot be themed and whose gravity is not adjustable).
-// This is the same approach: one layer, fill/fit by gravity, all chrome
-// drawn by us.
-
-final class PlayerLayerContainerView: UIView {
-    override class var layerClass: AnyClass { AVPlayerLayer.self }
-
-    var playerLayer: AVPlayerLayer {
-        // `layerClass` guarantees this cast.
-        guard let layer = layer as? AVPlayerLayer else { return AVPlayerLayer() }
-        return layer
-    }
-}
-
-struct PlayerSurface: UIViewRepresentable {
-    var player: AVPlayer
-    var fills: Bool
-
-    func makeUIView(context: Context) -> PlayerLayerContainerView {
-        let view = PlayerLayerContainerView()
-        view.backgroundColor = .black
-        view.playerLayer.player = player
-        view.playerLayer.videoGravity = fills ? .resizeAspectFill : .resizeAspect
-        return view
-    }
-
-    func updateUIView(_ view: PlayerLayerContainerView, context: Context) {
-        if view.playerLayer.player !== player {
-            view.playerLayer.player = player
-        }
-        let gravity: AVLayerVideoGravity = fills ? .resizeAspectFill : .resizeAspect
-        if view.playerLayer.videoGravity != gravity {
-            view.playerLayer.videoGravity = gravity
-        }
-    }
-}
-
 // MARK: - System volume
 //
-// iOS has no public API to set the output volume, so this uses the same
-// trick every third-party player does: a 1 pt MPVolumeView kept off screen
-// and driven through its private UISlider.
+// Kept only as a fallback for the swipe gesture when KSPlayer's own volume is
+// not in play; the engine drives `playbackVolume` directly.
 
 struct SystemVolumeHost: UIViewRepresentable {
     func makeUIView(context: Context) -> MPVolumeView {
@@ -150,17 +109,15 @@ struct VideoPlayerView: View {
     @ObservedObject private var settings = PlaybackSettingsStore.shared
     @Environment(\.dismiss) private var dismissAction
 
-    @State private var player: AVPlayer?
+    @State private var engine: KSPlayerEngine?
     @State private var isPlaying = false
     @State private var currentTime: TimeInterval = 0
     @State private var duration: TimeInterval = 0
     @State private var buffered: TimeInterval = 0
     @State private var progressTick = 0
-    @State private var endedFired = false
 
     @State private var showChrome = true
     @State private var hideTask: Task<Void, Never>?
-    @State private var statusTask: Task<Void, Never>?
 
     @State private var fillsScreen = false
     @State private var isScrubbing = false
@@ -169,7 +126,8 @@ struct VideoPlayerView: View {
     @State private var showingTrackSheet = false
     @State private var showingSourcePicker = false
     @State private var playbackError: String?
-    @State private var timeObserver: Any?
+    @State private var engineSink: AnyCancellable?
+    @State private var isLoadingNow = true
 
     // Gesture bookkeeping.
     @State private var hud: String?
@@ -197,8 +155,8 @@ struct VideoPlayerView: View {
         ZStack {
             Color.black.ignoresSafeArea()
 
-            if let player {
-                PlayerSurface(player: player, fills: fillsScreen || settings.preferences.aspectMode == .fill)
+            if let engine {
+                KSPlayerSurface(engine: engine)
                     .ignoresSafeArea()
                     .contentShape(Rectangle())
                     .gesture(pictureDrag)
@@ -236,11 +194,6 @@ struct VideoPlayerView: View {
                     .transition(.opacity)
                     .allowsHitTesting(false)
             }
-
-            SystemVolumeHost()
-                .frame(width: 1, height: 1)
-                .opacity(0.01)
-                .allowsHitTesting(false)
         }
         .statusBarHidden(!showChrome)
         .navigationTitle(title)
@@ -252,20 +205,15 @@ struct VideoPlayerView: View {
             scheduleHide()
         }
         .onDisappear {
-            player?.pause()
+            engine?.pause()
             hideTask?.cancel()
-            statusTask?.cancel()
             hudTask?.cancel()
-            if let timeObserver, let player { player.removeTimeObserver(timeObserver) }
-            timeObserver = nil
+            engineSink = nil
+            engine?.shutdown()
             if isBoosting { isBoosting = false }
         }
-        .onReceive(NotificationCenter.default.publisher(for: .AVPlayerItemDidPlayToEndTime)) { note in
-            guard let item = note.object as? AVPlayerItem, item === player?.currentItem else { return }
-            if !endedFired { endedFired = true; handleEnded() }
-        }
         .sheet(isPresented: $showingTrackSheet) {
-            if let player { TrackSelectionSheet(player: player) }
+            if let engine { TrackSelectionSheet(engine: engine) }
         }
         .sheet(isPresented: $showingSourcePicker) {
             if let item = SourceSwitchSheetHost.item {
@@ -596,7 +544,7 @@ struct VideoPlayerView: View {
             ForEach([0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0], id: \.self) { rate in
                 Button {
                     settings.preferences.speed = rate
-                    if !isBoosting { player?.rate = Float(rate) }
+                    if !isBoosting { engine?.rate = Float(rate) }
                     activePanel = nil
                     poke()
                 } label: {
@@ -623,13 +571,11 @@ struct VideoPlayerView: View {
             infoRow("进度", "\(format(currentTime)) / \(format(duration))")
             infoRow("画面", fillsScreen ? "填满（可能裁边）" : "适应")
             infoRow("倍速", "\(speedLabel)×")
-            if let item = player?.currentItem {
-                let size = item.presentationSize
-                if size.width > 0 {
-                    infoRow("分辨率", "\(Int(size.width))×\(Int(size.height))")
-                }
-                infoRow("缓冲", format(buffered))
+            if let size = engine?.naturalSize, size.width > 0 {
+                infoRow("分辨率", "\(Int(size.width))×\(Int(size.height))")
             }
+            infoRow("缓冲", format(buffered))
+            infoRow("解码", engine?.isFFmpegBacked == true ? "FFmpeg + Metal" : "AVFoundation")
         }
         .padding(.vertical, 4)
     }
@@ -708,10 +654,10 @@ struct VideoPlayerView: View {
                         UIScreen.main.brightness = next
                         hud = "亮度 \(Int(next * 100))%"
                     } else {
-                        if volumeBase == nil { volumeBase = VolumeControl.shared.value }
-                        let base = volumeBase ?? 0.5
+                        if volumeBase == nil { volumeBase = engine?.volume ?? 1 }
+                        let base = volumeBase ?? 1
                         let next = min(max(0, base - Float(dy) / 300), 1)
-                        VolumeControl.shared.set(next)
+                        engine?.volume = next
                         hud = "音量 \(Int(next * 100))%"
                     }
                     hideTask?.cancel()
@@ -734,7 +680,7 @@ struct VideoPlayerView: View {
             .onChanged { _ in
                 guard duration > 0, !isBoosting else { return }
                 isBoosting = true
-                player?.rate = 2.0
+                engine?.rate = 2.0
                 hud = "2× 长按加速"
                 hideTask?.cancel()
             }
@@ -759,98 +705,77 @@ struct VideoPlayerView: View {
 
     private func restoreRate() {
         isBoosting = false
-        player?.rate = Float(speed)
+        engine?.rate = Float(speed)
         hud = nil
     }
 
     // MARK: Setup
 
     private func setUpPlayer() {
-        guard player == nil else { return }
-        let player = AVPlayer(url: url)
-        player.actionAtItemEnd = .none
-        self.player = player
-        if startAt > 0 {
-            player.seek(to: CMTime(seconds: startAt, preferredTimescale: 600))
-        }
-        if let item = player.currentItem {
-            watchStatus(item)
-            if settings.preferences.upscale != .off {
-                item.videoComposition = VideoUpscale.videoComposition(for: item.asset, level: settings.preferences.upscale)
+        guard engine == nil else { return }
+        let engine = KSPlayerEngine(url: url, startAt: startAt, autoPlay: false)
+        self.engine = engine
+        engine.setFills(fillsScreen || settings.preferences.aspectMode == .fill)
+        engine.rate = Float(speed)
+        // Capture plain values, not `self`: the engine owns this closure and
+        // the page owns the engine, so holding the view here would leak the
+        // whole screen for the lifetime of the app.
+        let autoNext = settings.preferences.autoPlayNext
+        let next = nextEpisode
+        let selectEpisode = onSelectEpisode
+        let ended = onEnded
+        engine.endHandler = { [weak engine] in
+            guard engine != nil else { return }
+            if autoNext, let next, let selectEpisode {
+                selectEpisode(next)
+            } else {
+                ended?()
             }
         }
-        player.rate = Float(speed)
+
+        // Mirror the engine's clock into the page's own state, throttling the
+        // progress callback to roughly once a second like before.
+        engineSink = engine.$revision
+            .receive(on: RunLoop.main)
+            .sink { [weak engine] _ in
+                guard let engine else { return }
+                self.currentTime = engine.currentTime
+                self.duration = engine.duration
+                self.buffered = engine.buffered
+                self.isPlaying = engine.isPlaying
+                self.playbackError = engine.failure
+                self.isLoadingNow = engine.isLoading
+                self.progressTick += 1
+                if self.progressTick % 10 == 0, !self.isScrubbing {
+                    self.onProgress?(engine.currentTime)
+                }
+            }
+
         isPlaying = true
-        player.play()
-
-        let interval = CMTime(seconds: 0.1, preferredTimescale: 600)
-        timeObserver = player.addPeriodicTimeObserver(forInterval: interval, queue: .main) { time in
-            currentTime = time.seconds
-            if let item = player.currentItem {
-                let ranges = item.loadedTimeRanges.compactMap { $0.timeRangeValue }
-                let end = ranges.map { $0.start.seconds + $0.duration.seconds }.max() ?? 0
-                buffered = end.isFinite ? end : 0
-            }
-            progressTick += 1
-            if progressTick % 10 == 0 { onProgress?(time.seconds) }
-            if duration > 0 {
-                if time.seconds >= duration - 0.4, !endedFired {
-                    endedFired = true
-                    handleEnded()
-                } else if time.seconds < duration - 2 {
-                    endedFired = false
-                }
-            }
-        }
-
-        Task {
-            if let item = player.currentItem,
-               let loaded = try? await item.asset.load(.duration) {
-                let seconds = loaded.seconds
-                if seconds.isFinite, seconds > 0 { duration = seconds }
-            }
-        }
+        engine.play()
     }
-
-    private func watchStatus(_ item: AVPlayerItem) {
-        statusTask?.cancel()
-        statusTask = Task {
-            for _ in 0..<40 {
-                if Task.isCancelled { return }
-                if item.status == .readyToPlay {
-                    await MainActor.run { playbackError = nil }
-                    return
-                }
-                if item.status == .failed {
-                    let reason = item.error?.localizedDescription ?? "该地址无法播放，可能需要解析器或已失效。"
-                    await MainActor.run { playbackError = reason }
-                    return
-                }
-                try? await Task.sleep(nanoseconds: 500_000_000)
-            }
-        }
-    }
-
-    // MARK: Transport
 
     private func togglePlayback() {
-        guard let player else { return }
-        if isPlaying { player.pause() } else { player.play() }
+        guard let engine else { return }
+        if isPlaying { engine.pause() } else { engine.play() }
         isPlaying.toggle()
         if isPlaying { scheduleHide() } else { hideTask?.cancel(); showChrome = true }
         poke()
     }
 
     private func skip(by seconds: Double) {
-        guard let player, duration > 0 else { return }
+        guard engine != nil, duration > 0 else { return }
         let target = min(max(0, currentTime + seconds), duration)
-        player.seek(to: CMTime(seconds: target, preferredTimescale: 600))
+        engine?.seek(toSeconds: target)
         currentTime = target
     }
 
     private func seek(to value: TimeInterval) {
-        guard let player else { return }
-        player.seek(to: CMTime(seconds: value, preferredTimescale: 600))
+        guard let engine else { return }
+        engine.isScrubbingInternally = true
+        engine.seek(toSeconds: value) { _ in
+            engine.isScrubbingInternally = false
+        }
         currentTime = value
     }
 
@@ -861,19 +786,11 @@ struct VideoPlayerView: View {
 
     private func retry() {
         playbackError = nil
-        guard let player else { return }
-        player.seek(to: .zero)
-        player.play()
+        guard let engine else { return }
+        engine.seek(toSeconds: 0)
+        engine.play()
         isPlaying = true
         scheduleHide()
-    }
-
-    private func handleEnded() {
-        if settings.preferences.autoPlayNext, let next = nextEpisode, onSelectEpisode != nil {
-            onSelectEpisode?(next)
-        } else {
-            onEnded?()
-        }
     }
 
     private func dismissPlayer() {
@@ -923,12 +840,8 @@ struct VideoPlayerView: View {
     // MARK: PiP
 
     private func togglePictureInPicture() {
-        // AVPlayerLayer-backed PiP needs a controller bound to the layer;
-        // without one the system shows its own fallback button.
-        guard let player else { return }
-        let layer = AVPlayerLayer(player: player)
-        let controller = AVPictureInPictureController(playerLayer: layer)
-        controller?.startPictureInPicture()
+        guard let engine else { return }
+        engine.setPip(!engine.pipActive)
     }
 
     private var speedLabel: String {
@@ -956,50 +869,58 @@ enum SourceSwitchSheetHost {
 
 // MARK: - Tracks
 
-/// Audio and subtitle selection for the item currently loaded, mirroring the
-/// 音轨 / 字幕 buttons 映匣 puts in its tool row.
+/// Audio and subtitle selection straight off KSPlayer's track list, mirroring
+/// the 音轨 / 字幕 buttons 映匣 puts in its tool row. KSPlayer exposes decoded
+/// tracks rather than AVMediaSelection groups, so the sheet reads the engine's
+/// own enumeration and flips `isEnabled` through `select(track:)`.
 struct TrackSelectionSheet: View {
-    let player: AVPlayer
+    let engine: KSPlayerEngine
 
     @Environment(\.dismiss) private var dismiss
-    @State private var audioGroup: AVMediaSelectionGroup?
-    @State private var subtitleGroup: AVMediaSelectionGroup?
-    @State private var selectedAudio: AVMediaSelectionOption?
-    @State private var selectedSubtitle: AVMediaSelectionOption?
+    @State private var refreshToken = 0
 
     var body: some View {
         NavigationStack {
             List {
                 Section("音轨") {
-                    if let group = audioGroup, !group.options.isEmpty {
-                        ForEach(group.options, id: \.self) { option in
-                            row(option, selected: selectedAudio == option) {
-                                player.currentItem?.select(option, in: group)
-                                selectedAudio = option
+                    let audio = engine.tracks.filter { $0.mediaType == .audio }
+                    if audio.isEmpty {
+                        Text("该视频没有可切换的音轨").foregroundStyle(.secondary)
+                    } else {
+                        ForEach(Array(audio.enumerated()), id: \.offset) { _, track in
+                            row(title: trackTitle(track), selected: track.isEnabled) {
+                                engine.select(track)
+                                refreshToken += 1
                             }
                         }
-                    } else {
-                        Text("该视频没有可切换的音轨").foregroundStyle(.secondary)
                     }
                 }
 
                 Section("字幕") {
-                    if let group = subtitleGroup {
-                        row(nil, selected: selectedSubtitle == nil, title: "关闭字幕") {
-                            player.currentItem?.select(nil, in: group)
-                            selectedSubtitle = nil
+                    let subtitles = engine.subtitleTracks
+                    if subtitles.isEmpty {
+                        Text("这个片源没有内嵌字幕轨").foregroundStyle(.secondary)
+                    } else {
+                        row(title: "关闭字幕", selected: subtitles.allSatisfy { !$0.isEnabled }) {
+                            for track in subtitles { track.isEnabled = false }
+                            refreshToken += 1
                         }
-                        ForEach(group.options, id: \.self) { option in
-                            row(option, selected: selectedSubtitle == option) {
-                                player.currentItem?.select(option, in: group)
-                                selectedSubtitle = option
+                        ForEach(Array(subtitles.enumerated()), id: \.offset) { _, track in
+                            row(title: trackTitle(track), selected: track.isEnabled) {
+                                engine.select(track)
+                                refreshToken += 1
                             }
                         }
-                    } else {
-                        Text("字幕由片源直接压制在画面里").foregroundStyle(.secondary)
                     }
                 }
+
+                Section("解码") {
+                    Text(engine.isFFmpegBacked ? "FFmpeg + VideoToolbox + Metal" : "AVFoundation")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
             }
+            .id(refreshToken)
             .navigationTitle("音轨与字幕")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -1007,30 +928,27 @@ struct TrackSelectionSheet: View {
                     Button("完成") { dismiss() }
                 }
             }
-            .onAppear(perform: load)
         }
         .presentationDetents([.medium, .large])
     }
 
-    private func row(_ option: AVMediaSelectionOption?, selected: Bool, title: String? = nil, action: @escaping () -> Void) -> some View {
+    private func trackTitle(_ track: MediaPlayerTrack) -> String {
+        var parts = [track.name]
+        if let language = track.languageCode, !language.isEmpty { parts.append(language) }
+        if track.bitRate > 0 { parts.append("\(track.bitRate / 1000) kbps") }
+        return parts.filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+
+    private func row(title: String, selected: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack {
-                Text(title ?? option?.displayName ?? "默认")
-                    .foregroundStyle(.primary)
+                Text(title).foregroundStyle(.primary)
                 Spacer()
                 if selected {
                     Image(systemName: "checkmark").foregroundStyle(Palette.accent)
                 }
             }
         }
-    }
-
-    private func load() {
-        guard let item = player.currentItem else { return }
-        audioGroup = item.asset.mediaSelectionGroup(forMediaCharacteristic: .audible)
-        subtitleGroup = item.asset.mediaSelectionGroup(forMediaCharacteristic: .legible)
-        selectedAudio = audioGroup.flatMap { item.currentMediaSelection.selectedMediaOption(in: $0) }
-        selectedSubtitle = subtitleGroup.flatMap { item.currentMediaSelection.selectedMediaOption(in: $0) }
     }
 }
 

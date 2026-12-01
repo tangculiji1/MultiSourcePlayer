@@ -184,7 +184,7 @@ struct ShortDramaPage: View {
     var onShowEpisodes: () -> Void
     var onAdvance: (() -> Void)? = nil
 
-    @State private var player: AVPlayer?
+    @State private var engine: KSPlayerEngine?
     @State private var showUI = true
     @State private var isLongPressing = false
     @StateObject private var gestureState = PlayerGestureState()
@@ -192,16 +192,12 @@ struct ShortDramaPage: View {
 
     var body: some View {
         ZStack(alignment: .bottomTrailing) {
-            if let player {
-                // Same self-drawn surface as the full player: no AVKit chrome,
-                // fill/fit under our control.
-                PlayerSurface(player: player, fills: false)
+            if let engine {
+                // Same KSPlayer surface as the full player, so the feed and the
+                // detail page decode and render through one engine.
+                KSPlayerSurface(engine: engine)
                     .ignoresSafeArea()
-                    .onChange(of: isActive) { _, active in
-                        if active { player.play() } else { player.pause() }
-                    }
-                    .onAppear { if isActive { player.play() } }
-                    .onDisappear { player.pause() }
+                    .onAppear { if isActive { engine.play() } }
             } else {
                 Color.black
             }
@@ -249,7 +245,7 @@ struct ShortDramaPage: View {
             onLongPressChanged: { pressing in
                 isLongPressing = pressing
                 gestureState.isLongPressing = pressing
-                player?.rate = pressing ? 2.0 : 1.0
+                engine?.rate = pressing ? 2.0 : Float(settings.preferences.speed)
             },
             onBrightnessChanged: { _ in },
             onVolumeChanged: { _ in },
@@ -257,52 +253,45 @@ struct ShortDramaPage: View {
         )
         .onTapGesture { showUI.toggle() }
         .onAppear {
-            guard player == nil, let url = episode.playURL else { return }
-            attachPlayer(url)
+            guard engine == nil, let url = episode.playURL else { return }
+            attachEngine(url)
         }
         // End of an episode: advance when auto-play-next is on, otherwise
-        // loop while the page is visible. This used to be an
-        // `addObserver` whose token was never kept nor removed, so every
-        // page left a dangling closure retaing a dead AVPlayer — a
-        // reliable way to crash once a short episode ended.
-        .onReceive(NotificationCenter.default.publisher(for: .AVPlayerItemDidPlayToEndTime)) { note in
-            guard let item = note.object as? AVPlayerItem, item === player?.currentItem else { return }
-            if settings.preferences.autoPlayNext, let onAdvance {
-                onAdvance()
-            } else {
-                player?.seek(to: .zero)
-                if isActive { player?.play() }
-            }
-        }
+        // replay while the page stays visible.
         .onDisappear {
-            player?.pause()
-            player?.replaceCurrentItem(with: nil)
-            player = nil
+            engine?.pause()
+            engine?.shutdown()
+            engine = nil
         }
-        // Plugins that resolve streams on `play` (i短剧) fill the URL
-        // in after the page is on screen; attach the player then.
+        // Plugins that resolve streams on `play` (i短剧) fill the URL in after
+        // the page is on screen; attach the engine then.
         .onChange(of: episode.playURL) { _, newValue in
-            guard let url = newValue, player == nil else { return }
-            attachPlayer(url)
+            guard let url = newValue, engine == nil else { return }
+            attachEngine(url)
         }
         .onChange(of: isActive) { _, active in
-            if active { player?.play() } else { player?.pause() }
+            if active { engine?.play() } else { engine?.pause() }
         }
     }
 
-    private func attachPlayer(_ url: URL) {
-        let newPlayer = AVPlayer(url: url)
-        newPlayer.actionAtItemEnd = .none
-        player = newPlayer
-        if isActive { newPlayer.play() }
+    private func attachEngine(_ url: URL) {
+        let engine = KSPlayerEngine(url: url, autoPlay: isActive)
+        engine.endHandler = { [weak engine] in
+            guard let engine else { return }
+            if self.settings.preferences.autoPlayNext, let onAdvance = self.onAdvance {
+                onAdvance()
+            } else {
+                engine.seek(toSeconds: 0)
+                if self.isActive { engine.play() }
+            }
+        }
+        self.engine = engine
     }
 
     private func skip(by seconds: Double) {
-        guard let player else { return }
-        let current = player.currentTime().seconds
-        guard current.isFinite else { return }
-        let target = max(0, current + seconds)
-        player.seek(to: CMTime(seconds: target, preferredTimescale: 600))
+        guard let engine else { return }
+        let target = max(0, engine.currentTime + seconds)
+        engine.seek(toSeconds: target)
     }
 
     private func actionIcon(systemName: String, tint: Color) -> some View {

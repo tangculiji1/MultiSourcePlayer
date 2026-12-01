@@ -1,0 +1,281 @@
+// MultiSourcePlayer — free and open-source iOS aggregator player framework.
+// Copyright (C) 2026 MultiSourcePlayer contributors.
+//
+// SPDX-License-Identifier: GPL-3.0-only
+//
+// KSPlayerEngine.swift
+//
+// The playback core that 映匣 uses: KSPlayer's FFmpeg decoder with a VideoToolbox
+// hardware path and Metal rendering, instead of AVFoundation's AVPlayer. KSPlayer
+// ships as a binary that only carries simulator, macOS and tvOS slices, so its
+// source (the last pre-binary revision, be7f60d) is vendored under Vendor/KSPlayer
+// and compiled into the app; FFmpegKit 9.0.2 arrives through SPM and does ship an
+// ios-arm64 slice.
+//
+// The engine exists so the SwiftUI screens never touch KSPlayer directly: they ask
+// for time, duration, buffered position, rate, volume and a render view, and the
+// same surface keeps working if KSPlayer falls back from its FFmpeg player to
+// the AVPlayer-backed one.
+
+import AVFoundation
+import Foundation
+import SwiftUI
+import UIKit
+
+@MainActor
+final class KSPlayerEngine: NSObject, ObservableObject {
+    private(set) var currentTime: TimeInterval = 0
+    private(set) var duration: TimeInterval = 0
+    private(set) var buffered: TimeInterval = 0
+    private(set) var isPlaying = false
+    private(set) var isLoading = true
+    private(set) var bufferingProgress = 0
+    private(set) var failure: String?
+    private(set) var didReachEnd = false
+    private(set) var naturalSize = CGSize.zero
+    /// True once KSPlayer's own FFmpeg player is the one decoding; it flips to
+    /// false only if KSPlayer falls back to its AVFoundation implementation.
+    private(set) var isFFmpegBacked = true
+    /// Anything that changes playback state bumps this, and views subscribe to
+    /// it alone instead of a handful of publishers firing at 0.1 s each.
+    @Published private(set) var revision = 0
+
+    let url: URL
+    let options: KSOptions
+    private(set) var layer: KSPlayerLayer
+
+    /// Called once when the item plays through to the end.
+    var endHandler: (() -> Void)?
+
+    /// Suppresses the 0.1 s clock while the seek bar owns the position.
+    private var scrubbing = false
+    /// Fill/fit survives KSPlayer swapping its player implementation, which
+    /// resets `contentMode` back to fit.
+    private var desiredFills = false
+
+    init(url: URL, startAt: TimeInterval = 0, autoPlay: Bool = true) {
+        // 映匣 plays through KSMEPlayer (FFmpeg + VideoToolbox + Metal). Make that
+        // the first choice and leave KSAVPlayer as the fallback so a stream the
+        // FFmpeg path cannot open still plays.
+        KSOptions.firstPlayerType = KSMEPlayer.self
+        KSOptions.secondPlayerType = KSAVPlayer.self
+
+        let options = KSOptions()
+        options.isAccurateSeek = true
+        options.isSeekedAutoPlay = true
+        options.preferredForwardBufferDuration = 5
+        options.maxBufferDuration = 45
+        options.registerRemoteControll = false
+        options.startPlayTime = max(0, startAt)
+        options.autoSelectEmbedSubtitle = true
+        options.formatContextOptions["rw_timeout"] = 20_000_000
+        self.options = options
+        self.url = url
+        self.layer = KSPlayerLayer(url: url, isAutoPlay: false, options: options, delegate: nil)
+        super.init()
+        layer.delegate = self
+        layer.player.contentMode = .scaleAspectFit
+        layer.player.playbackVolume = 1.0
+        if autoPlay { play() }
+    }
+
+    // MARK: Transport
+
+    func play() {
+        guard failure == nil else { return }
+        layer.play()
+    }
+
+    func pause() {
+        layer.pause()
+    }
+
+    func stop() {
+        layer.stop()
+    }
+
+    /// AVPlayer-compatible seek used by the page's transports.
+    func seek(to time: CMTime) {
+        seek(toSeconds: time.seconds)
+    }
+
+    func seek(toSeconds seconds: TimeInterval, completion: ((Bool) -> Void)? = nil) {
+        guard seconds.isFinite, seconds >= 0 else { return }
+        currentTime = seconds
+        layer.seek(time: seconds, autoPlay: isPlaying || duration == 0) { finished in
+            completion?(finished)
+        }
+    }
+
+    var rate: Float {
+        get { layer.player.playbackRate }
+        set {
+            let clamped = min(max(newValue, 0.25), 3.0)
+            layer.player.playbackRate = clamped
+        }
+    }
+
+    var volume: Float {
+        get { layer.player.playbackVolume }
+        set { layer.player.playbackVolume = min(max(newValue, 0), 1) }
+    }
+
+    var fills: Bool {
+        layer.player.contentMode == .scaleAspectFill
+    }
+
+    func setFills(_ on: Bool) {
+        desiredFills = on
+        layer.player.contentMode = on ? .scaleAspectFill : .scaleAspectFit
+    }
+
+    func setPip(_ on: Bool) {
+        layer.isPipActive = on
+    }
+
+    var pipActive: Bool { layer.isPipActive }
+
+    /// The view KSPlayer renders into. It can be swapped when the engine falls
+    /// back from FFmpeg to the AVFoundation player, so callers should read it
+    /// through `currentRenderView` rather than caching it.
+    var currentRenderView: UIView? { layer.player.view }
+
+    var tracks: [MediaPlayerTrack] {
+        layer.player.tracks(mediaType: .video) + layer.player.tracks(mediaType: .audio)
+    }
+
+    var subtitleTracks: [MediaPlayerTrack] {
+        layer.player.tracks(mediaType: .subtitle)
+    }
+
+    func select(_ track: MediaPlayerTrack) {
+        layer.player.select(track: track)
+    }
+
+    func shutdown() {
+        endHandler = nil
+        layer.stop()
+        layer.delegate = nil
+        bump()
+    }
+
+    private func bump() {
+        revision &+= 1
+    }
+}
+
+// MARK: - KSPlayerLayerDelegate
+
+extension KSPlayerEngine: KSPlayerLayerDelegate {
+    func player(layer: KSPlayerLayer, state: KSPlayerState) {
+        switch state {
+        case .initialized, .preparing:
+            isLoading = true
+            isPlaying = false
+        case .readyToPlay:
+            isLoading = true
+        case .buffering:
+            isLoading = true
+        case .bufferFinished:
+            isLoading = false
+            isPlaying = true
+            naturalSize = layer.player.naturalSize
+            isFFmpegBacked = layer.player is KSMEPlayer
+        case .paused:
+            isLoading = false
+            isPlaying = false
+        case .playedToTheEnd:
+            isLoading = false
+            isPlaying = false
+            if !didReachEnd {
+                didReachEnd = true
+                endHandler?()
+            }
+        case .error:
+            isLoading = false
+            isPlaying = false
+            if failure == nil { failure = "这个源在当前播放器上打不开。" }
+        }
+        if layer.player.contentMode != (desiredFills ? .scaleAspectFill : .scaleAspectFit) {
+            layer.player.contentMode = desiredFills ? .scaleAspectFill : .scaleAspectFit
+        }
+        bufferingProgress = layer.bufferingProgress
+        bump()
+    }
+
+    func player(layer: KSPlayerLayer, currentTime: TimeInterval, totalTime: TimeInterval) {
+        if !scrubbing {
+            self.currentTime = max(0, currentTime)
+        }
+        if totalTime.isFinite, totalTime > 0 { duration = totalTime }
+        buffered = max(buffered, layer.player.playableTime)
+        if naturalSize == .zero { naturalSize = layer.player.naturalSize }
+        bump()
+    }
+
+    func player(layer: KSPlayerLayer, finish error: Error?) {
+        if let error {
+            failure = Self.describe(error)
+        }
+        bump()
+    }
+
+    func player(layer: KSPlayerLayer, bufferedCount: Int, consumeTime: TimeInterval) {
+        bufferingProgress = layer.bufferingProgress
+        bump()
+    }
+}
+
+extension KSPlayerEngine {
+    var isScrubbingInternally: Bool {
+        get { scrubbing }
+        set { scrubbing = newValue }
+    }
+
+    private static func describe(_ error: Error) -> String {
+        let ns = error as NSError
+        if ns.domain == NSOSStatusErrorDomain || ns.domain.contains("FFmpeg") {
+            return "解码失败（\(ns.code)）：\(ns.localizedDescription)"
+        }
+        return ns.localizedDescription
+    }
+}
+
+// MARK: - Render surface
+
+/// Hosts KSPlayer's own render view. KSPlayer replaces `layer.player.view` when
+/// it falls back between its FFmpeg and AVFoundation players, so this container
+/// re-parents whatever view the engine currently exposes instead of freezing
+/// the first one.
+struct KSPlayerSurface: UIViewRepresentable {
+    @ObservedObject var engine: KSPlayerEngine
+
+    func makeUIView(context: Context) -> UIView {
+        let container = UIView()
+        container.backgroundColor = .black
+        container.clipsToBounds = true
+        attach(in: container)
+        return container
+    }
+
+    func updateUIView(_ container: UIView, context: Context) {
+        attach(in: container)
+    }
+
+    private func attach(in container: UIView) {
+        guard let view = engine.currentRenderView else { return }
+        if view.superview === container, container.subviews.count == 1 { return }
+        for sub in container.subviews where sub !== view { sub.removeFromSuperview() }
+        if view.superview !== container {
+            view.removeFromSuperview()
+            view.translatesAutoresizingMaskIntoConstraints = false
+            container.addSubview(view)
+            NSLayoutConstraint.activate([
+                view.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+                view.trailingAnchor.constraint(equalTo: container.trailingAnchor),
+                view.topAnchor.constraint(equalTo: container.topAnchor),
+                view.bottomAnchor.constraint(equalTo: container.bottomAnchor),
+            ])
+        }
+    }
+}
