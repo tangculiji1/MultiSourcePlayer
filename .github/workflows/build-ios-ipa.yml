@@ -1,0 +1,134 @@
+# Build an unsigned iOS IPA for MultiSourcePlayer with GitHub Actions.
+#
+# What it does:
+#   1. Checks out this repo on a macOS runner with Xcode.
+#   2. Archives the MultiSourcePlayer scheme for generic iOS devices
+#      WITHOUT code signing (CODE_SIGNING_ALLOWED=NO).
+#   3. Packs the resulting .app into an unsigned .ipa (Payload/*.app),
+#      writes SHA256SUMS.txt, and uploads it as a workflow artifact.
+#
+# What it does NOT do:
+#   - No Apple Developer account, certificate, or provisioning profile
+#     is needed, and none is used. The IPA is UNSIGNED.
+#   - It does not publish to the App Store, TestFlight, or any store.
+#
+# How to use it:
+#   1. Push this repo to GitHub (see README.md, "用 GitHub Actions 打 IPA").
+#   2. Open the repo on GitHub -> Actions -> "Build iOS IPA" -> Run workflow.
+#      A push to the main branch also triggers it automatically.
+#   3. When the run finishes, download the artifact
+#      "MultiSourcePlayer-unsigned-ipa" from the run page, unzip it,
+#      and sideload the .ipa with TrollStore, AltStore / SideStore,
+#      Sideloadly, or your own signing tool. The IPA itself is unsigned,
+#      so it must be signed before it can be installed on a real iPhone.
+#   4. Artifacts are kept for 30 days. The build number is the
+#      GitHub Actions run number (CURRENT_PROJECT_VERSION).
+#
+# SPDX-License-Identifier: GPL-3.0-only
+
+name: Build iOS IPA
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "MultiSourcePlayer/**"
+      - "Plugins/**"
+      - ".github/workflows/build-ios-ipa.yml"
+  workflow_dispatch:
+    inputs:
+      build-number:
+        description: "Build number (leave empty to use the Actions run number)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  build-ipa:
+    name: Build unsigned IPA
+    runs-on: macos-15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Show Xcode version
+        run: |
+          xcodebuild -version
+          xcode-select -p
+          ls /Applications | grep -i xcode || true
+
+      - name: Select Xcode 16 if present
+        run: |
+          if [ -d "/Applications/Xcode_16.2.app" ]; then
+            sudo xcode-select -s /Applications/Xcode_16.2.app/Contents/Developer
+          elif [ -d "/Applications/Xcode_16.1.app" ]; then
+            sudo xcode-select -s /Applications/Xcode_16.1.app/Contents/Developer
+          elif [ -d "/Applications/Xcode.app" ]; then
+            sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
+          fi
+          xcodebuild -version
+
+      - name: Resolve build number
+        id: build-number
+        run: |
+          if [ -n "${{ inputs.build-number }}" ]; then
+            echo "number=${{ inputs.build-number }}" >> "$GITHUB_OUTPUT"
+          else
+            echo "number=${{ github.run_number }}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Archive (unsigned)
+        run: |
+          set -euo pipefail
+          xcodebuild \
+            -project MultiSourcePlayer.xcodeproj \
+            -scheme MultiSourcePlayer \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -archivePath build/MultiSourcePlayer.xcarchive \
+            CURRENT_PROJECT_VERSION="${{ steps.build-number.outputs.number }}" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM="" \
+            AD_HOC_CODE_SIGNING_ALLOWED=YES \
+            archive
+          ls -lh build/MultiSourcePlayer.xcarchive/Products/Applications/
+
+      - name: Pack unsigned IPA
+        run: |
+          set -euo pipefail
+          APP_PATH="build/MultiSourcePlayer.xcarchive/Products/Applications/MultiSourcePlayer.app"
+          test -d "$APP_PATH" || { echo "ERROR: .app not found at $APP_PATH"; exit 1; }
+          BUILD_NUMBER="${{ steps.build-number.outputs.number }}"
+          IPA_NAME="MultiSourcePlayer-1.0.0-build${BUILD_NUMBER}-iOS17-unsigned.ipa"
+          echo "IPA_NAME=$IPA_NAME" >> "$GITHUB_ENV"
+          mkdir -p artifacts Payload
+          cp -R "$APP_PATH" Payload/
+          # Strip any leftover code signature so the IPA is cleanly unsigned.
+          rm -rf Payload/MultiSourcePlayer.app/_CodeSignature || true
+          /usr/bin/zip -qr "artifacts/$IPA_NAME" Payload
+          rm -rf Payload
+          ls -lh "artifacts/$IPA_NAME"
+          unzip -l "artifacts/$IPA_NAME" | head -30
+          (cd artifacts && shasum -a 256 "$IPA_NAME" > SHA256SUMS.txt)
+          cat artifacts/SHA256SUMS.txt
+          {
+            echo "## MultiSourcePlayer IPA"
+            echo ""
+            echo "- File: \`$IPA_NAME\`"
+            echo "- Build number: \`$BUILD_NUMBER\`"
+            echo "- Commit: \`${{ github.sha }}\`"
+            echo "- Signed: **no — unsigned, sign it yourself before installing**"
+            echo "- Install with: TrollStore, AltStore / SideStore, Sideloadly, or your own signing tool."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: MultiSourcePlayer-unsigned-ipa
+          path: artifacts/
+          retention-days: 30
+          if-no-files-found: error
