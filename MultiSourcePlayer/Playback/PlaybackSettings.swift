@@ -149,7 +149,7 @@ enum VideoUpscale {
     /// keeping the filter. Returns nil for `.off`.
     static func videoComposition(for asset: AVAsset, level: UpscaleLevel) -> AVVideoComposition? {
         guard let sharpness = level.sharpness else { return nil }
-        let composition = AVVideoComposition(asset: asset) { request in
+        let composition = AVMutableVideoComposition(asset: asset) { request in
             let source = request.sourceImage.clampedToExtent()
             guard let filter = CIFilter(name: "CISharpenLuminance") else {
                 request.finish(with: request.sourceImage, context: nil)

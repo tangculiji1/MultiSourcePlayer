@@ -109,7 +109,7 @@ struct PluginManagerView: View {
             }
             .fileImporter(
                 isPresented: $showingImporter,
-                allowedContentTypes: [UTType.javascript, UTType.json],
+                allowedContentTypes: [UTType(filenameExtension: "js") ?? .plainText, UTType.json],
                 allowsMultipleSelection: false
             ) { result in
                 Task { await installFromFile(result) }

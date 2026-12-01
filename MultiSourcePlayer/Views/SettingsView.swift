@@ -42,7 +42,7 @@ struct SettingsView: View {
                         }
                     }
                     Picker("画面比例", selection: $settings.preferences.aspectMode) {
-                        ForEach(AspectMode.allCases) { mode in
+                        ForEach(AspectMode.allCases, id: \.self) { mode in
                             Text(mode.displayName).tag(mode)
                         }
                     }
@@ -91,7 +91,7 @@ struct SettingsView: View {
 
                 Section("画质") {
                     Picker("画质增强", selection: $settings.preferences.upscale) {
-                        ForEach(UpscaleLevel.allCases) { level in
+                        ForEach(UpscaleLevel.allCases, id: \.self) { level in
                             Text(level.displayName).tag(level)
                         }
                     }

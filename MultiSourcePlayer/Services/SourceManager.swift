@@ -53,7 +53,7 @@ final class SourceManager: ObservableObject {
     private let overridesURL: URL
     private let fileManager = FileManager.default
 
-    static func defaultOverridesURL() -> URL {
+    nonisolated static func defaultOverridesURL() -> URL {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
         return base
             .appendingPathComponent("Sources", isDirectory: true)

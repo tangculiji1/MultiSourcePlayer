@@ -85,8 +85,8 @@ final class SearchService: ObservableObject {
         searchTask?.cancel()
         searchGeneration += 1
         let generation = searchGeneration
-        let task = Task { [weak self] in
-            await self?.performSearch(query: query)
+        let task = Task<Void, Never> { [weak self] in
+            _ = await self?.performSearch(query: query)
         }
         searchTask = task
         await task.value

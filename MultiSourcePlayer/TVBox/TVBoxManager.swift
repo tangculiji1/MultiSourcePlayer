@@ -26,7 +26,7 @@ final class TVBoxManager: ObservableObject {
         return encoder
     }()
 
-    static func defaultStoreURL() -> URL {
+    nonisolated static func defaultStoreURL() -> URL {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
         return base
             .appendingPathComponent("TVBox", isDirectory: true)
