@@ -17,6 +17,11 @@ struct SearchView: View {
     @State private var query = ""
     @State private var selected: MediaItem?
 
+    /// Local matches from the built-in public-domain library.
+    private var builtinResults: [MediaItem] {
+        PublicDomainLibrary.search(query)
+    }
+
     var body: some View {
         NavigationStack {
             List {
@@ -37,6 +42,15 @@ struct SearchView: View {
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
                                 }
+                            }
+                        }
+                    }
+                }
+                if !builtinResults.isEmpty {
+                    Section("公有领域片库") {
+                        ForEach(builtinResults) { item in
+                            Button { selected = item } label: {
+                                MediaRow(item: item)
                             }
                         }
                     }
@@ -62,7 +76,7 @@ struct SearchView: View {
                         .font(.caption)
                         .foregroundStyle(.red)
                 }
-                if !query.isEmpty, searchService.results.isEmpty, !searchService.isSearching {
+                if !query.isEmpty, searchService.results.isEmpty, builtinResults.isEmpty, !searchService.isSearching {
                     Text("没有找到相关内容")
                         .foregroundStyle(.secondary)
                 }
