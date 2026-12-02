@@ -1,0 +1,23 @@
+MultiSourcePlayer (Android) — Third-Party Notices
+==================================================
+
+This application is a fork of YingXia Android 2.3.2 (vict1238/YingXia),
+licensed GPL-3.0-or-later. The full license texts for this application and
+all of its third-party components are kept in this repository under
+android/native_android_client/licenses/ and in android/THIRD_PARTY_NOTICES.md.
+
+Summary of the main components:
+- YingXia Android client and Go core: GPL-3.0-or-later
+- Go dependencies (htmlquery, xpath, ojg, groupcache, x/mobile, x/net,
+  x/text, go-pinyin, KazumiRules): MIT / BSD
+- Flutter / Dart and 63 pub packages: BSD-style (see licenses/pub/)
+- media_kit / media_kit_video: MIT
+- Native player (mpv + FFmpeg 6.0, built with --disable-gpl
+  --disable-nonfree --enable-version3): LGPL-2.1-or-later (mpv) /
+  LGPL-3.0 (FFmpeg)
+- AMD FidelityFX-FSR 1 shaders: MIT (AMD, 2021)
+- 88lin/video_vip configuration reference: GPL-3.0
+
+The upstream generated Flutter notices dump (about 3 MB, including
+Windows-only components that are not part of this Android build) is not
+bundled in this fork; the authoritative notices are the files above.
