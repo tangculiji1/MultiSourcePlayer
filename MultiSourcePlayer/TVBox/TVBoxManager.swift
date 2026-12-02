@@ -250,7 +250,7 @@ enum TVBoxConfigParser {
         if let extString = dict["ext"] as? String {
             ext = extString.isEmpty ? nil : extString
         } else if let extObject = dict["ext"],
-                  let data = try? JSONSerialization.data(withJSONObject: extObject),
+                  let data = try? JSONSafety.jsonData(from: extObject, options: [.fragmentsAllowed]),
                   let json = String(data: data, encoding: .utf8) {
             ext = json
         }
@@ -292,7 +292,7 @@ enum TVBoxConfigParser {
             return extString.isEmpty ? nil : extString
         }
         if let extObject = dict["ext"],
-           let data = try? JSONSerialization.data(withJSONObject: extObject),
+           let data = try? JSONSafety.jsonData(from: extObject, options: [.fragmentsAllowed]),
            let json = String(data: data, encoding: .utf8) {
             return json
         }

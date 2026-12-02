@@ -266,7 +266,11 @@ struct SourcesView: View {
                         Text("延迟 \(latencyText(config.lastLatencyMs))")
                             .font(.caption2)
                             .foregroundStyle(.secondary)
-                        if config.kind != .cms {
+                        if config.kind == .js, TVBoxSpiderClient.isBilibiliRestricted(config) {
+                            Text("JS源 · 播放受限")
+                                .font(.caption2)
+                                .foregroundStyle(Palette.amber)
+                        } else if config.kind != .cms && config.kind != .js {
                             Text("\(config.kind.displayName)源 · 暂不支持播放")
                                 .font(.caption2)
                                 .foregroundStyle(Palette.amber)
@@ -296,7 +300,7 @@ struct SourcesView: View {
         } header: {
             Text("TVBox 源（\(tvBoxManager.configs.count)）")
         } footer: {
-            Text("左滑可以删除单个源。MacCMS 源会在「视频」页的 TVBox 最新、以及全局搜索里出现；JS 源只作列表展示，暂不支持播放。")
+            Text("左滑可以删除单个源。MacCMS 源和 JS 爬虫源会在「视频」页的 TVBox 最新、以及全局搜索里出现；B 站 JS 源只给 DASH 分段，播放受限。")
         }
     }
 

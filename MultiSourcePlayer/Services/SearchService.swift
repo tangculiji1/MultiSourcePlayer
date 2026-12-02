@@ -109,15 +109,21 @@ final class SearchService: ObservableObject {
         defer { isSearching = false }
 
         let plugins = pluginManager.enabledPlugins
-        // Only MacCMS sites (kind == .cms) speak the API searched here;
-        // JS sites have no MacCMS endpoint to ask.
+        // MacCMS sites (kind == .cms) speak the API searched here;
+        // JS sites (kind == .js) are searched through their spider
+        // runtime instead (see the second TVBox loop below).
         let tvBoxes = tvBoxManager?.configs.filter { $0.isEnabled && $0.kind == .cms } ?? []
+        let tvBoxJS = tvBoxManager?.configs.filter { $0.isEnabled && $0.kind == .js } ?? []
         perSourceProgress = Dictionary(
             uniqueKeysWithValues: plugins.map {
                 ($0.id, SearchSourceProgress(pluginId: $0.id, state: .searching, resultCount: 0))
             }
         )
         for config in tvBoxes {
+            perSourceProgress["tvbox:\(config.id)"] = SearchSourceProgress(
+                pluginId: "tvbox:\(config.id)", state: .searching, resultCount: 0)
+        }
+        for config in tvBoxJS {
             perSourceProgress["tvbox:\(config.id)"] = SearchSourceProgress(
                 pluginId: "tvbox:\(config.id)", state: .searching, resultCount: 0)
         }
@@ -150,6 +156,14 @@ final class SearchService: ObservableObject {
                     group.addTask {
                         let items = await TVBoxCMSClient.search(
                             site: site, query: trimmed, configId: config.id)
+                        return ("tvbox:\(config.id)", .success(items.map { SearchResult(item: $0, score: 0.8) }))
+                    }
+                }
+                // TVBox JS sites have no MacCMS endpoint; their spider
+                // runtime answers `search` with the same TVBox vod shape.
+                for config in tvBoxJS {
+                    group.addTask {
+                        let items = await TVBoxSpiderClient.shared.search(config: config, query: trimmed)
                         return ("tvbox:\(config.id)", .success(items.map { SearchResult(item: $0, score: 0.8) }))
                     }
                 }

@@ -59,6 +59,108 @@ enum PluginLimits {
     static let maxFetchBytes = 8 * 1024 * 1024
 }
 
+// MARK: - JSON safety
+//
+// `JSONSerialization.data(withJSONObject:)` raises an NSException —
+// which Swift `try` / `try?` / `do-catch` CANNOT catch — whenever its
+// input can't produce valid JSON (Apple docs: "If obj can't produce
+// valid JSON, JSONSerialization throws an exception... Before calling
+// this method, you should check whether the input can produce valid
+// JSON by using isValidJSONObject(_:)"). That exception aborts the
+// process. This is what killed the app on the short-drama tab:
+// `IDuanJuRuntime.jsString` serialized a bare String with no
+// `.fragmentsAllowed`, so the very first i短剧 plugin call raised
+// "Invalid top-level type in JSON write" and aborted (see
+// MultiSourcePlayer-2026-12-02-132622.ips).
+//
+// Plugin data is untrusted (it comes from third-party JS), so EVERY
+// serialization in the plugin chain goes through this helper: the
+// value is sanitized first (non-finite numbers become null, exactly
+// like `JSON.stringify` does; values with no JSON form at all are
+// dropped), then checked with `isValidJSONObject`, and only then
+// serialized. A value that still can't be encoded becomes a catchable
+// `PluginError`, never a crash.
+
+enum JSONSafety {
+    /// Maximum nesting depth while sanitizing (guards against circular
+    /// JS objects reaching the serializer).
+    private static let maxDepth = 64
+
+    /// Deep-sanitize a value so it can be serialized. Returns nil only
+    /// when the value has no JSON representation at all.
+    static func sanitized(_ value: Any, depth: Int = 0) -> Any? {
+        guard depth <= maxDepth else { return nil }
+        switch value {
+        case is NSNull:
+            return NSNull()
+        case let text as String:
+            return text
+        case let number as NSNumber:
+            // Obj-C booleans are NSNumber too; keep them as-is.
+            if CFGetTypeID(number as CFTypeRef) == CFBooleanGetTypeID() { return number }
+            // NaN / ±Infinity: JSON.stringify turns these into null.
+            return number.doubleValue.isFinite ? number : NSNull()
+        case let array as [Any]:
+            return array.map { sanitized($0, depth: depth + 1) ?? NSNull() }
+        case let dict as [String: Any]:
+            var out: [String: Any] = [:]
+            out.reserveCapacity(dict.count)
+            for (key, element) in dict {
+                if let clean = sanitized(element, depth: depth + 1) { out[key] = clean }
+            }
+            return out
+        case let dict as [AnyHashable: Any]:
+            // Non-string keys are not valid JSON; stringify them.
+            var out: [String: Any] = [:]
+            out.reserveCapacity(dict.count)
+            for (key, element) in dict {
+                if let clean = sanitized(element, depth: depth + 1) { out[String(describing: key)] = clean }
+            }
+            return out
+        case let date as Date:
+            return ISO8601DateFormatter().string(from: date)
+        case let data as Data:
+            return data.base64EncodedString()
+        case let url as URL:
+            return url.absoluteString
+        default:
+            // JSValue, functions, Swift structs/enums, unbridged
+            // optionals — no JSON form.
+            return nil
+        }
+    }
+
+    /// Serialize after sanitizing + validating. Throws a catchable
+    /// `PluginError` instead of ever raising an NSException.
+    static func jsonData(from value: Any, options: JSONSerialization.WritingOptions = []) throws -> Data {
+        guard let safe = sanitized(value) else {
+            throw PluginError.invalidResponse("值无法表示为 JSON")
+        }
+        let topIsContainer = safe is [Any] || safe is [String: Any]
+        guard topIsContainer || options.contains(.fragmentsAllowed) else {
+            throw PluginError.invalidResponse("顶层值不是 JSON 容器（缺少 .fragmentsAllowed）")
+        }
+        guard JSONSerialization.isValidJSONObject(safe)
+                || (!topIsContainer && options.contains(.fragmentsAllowed)) else {
+            throw PluginError.invalidResponse("值无法表示为 JSON")
+        }
+        do {
+            return try JSONSerialization.data(withJSONObject: safe, options: options)
+        } catch {
+            throw PluginError.invalidResponse("JSON 编码失败：\(error.localizedDescription)")
+        }
+    }
+
+    /// `jsonData` as a UTF-8 string.
+    static func jsonText(from value: Any, options: JSONSerialization.WritingOptions = []) throws -> String {
+        let data = try jsonData(from: value, options: options)
+        guard let text = String(data: data, encoding: .utf8) else {
+            throw PluginError.invalidResponse("JSON 文本不是 UTF-8")
+        }
+        return text
+    }
+}
+
 // MARK: - Host fetch bridge
 
 /// The host side of the JS `fetch()` bridge. The runtime injects a
@@ -141,7 +243,7 @@ final class QuickJSPluginRuntime: PluginRuntime {
 
     func call<T: Decodable>(_ function: String, arguments: [Any]) async throws -> T {
         let json = try await callJSON(function, arguments: arguments)
-        let data = try JSONSerialization.data(withJSONObject: json)
+        let data = try JSONSafety.jsonData(from: json, options: [.fragmentsAllowed])
         guard data.count <= PluginLimits.maxResponseBytes else {
             throw PluginError.limitExceeded("Plugin response exceeds \(PluginLimits.maxResponseBytes) bytes")
         }
@@ -152,7 +254,7 @@ final class QuickJSPluginRuntime: PluginRuntime {
         guard let engine else {
             throw PluginError.runtimeNotAvailable("Plugin \(pluginId) is not loaded")
         }
-        let argsData = try JSONSerialization.data(withJSONObject: arguments, options: [])
+        let argsData = try JSONSafety.jsonData(from: arguments, options: [])
         guard let argsJSON = String(data: argsData, encoding: .utf8) else {
             throw PluginError.invalidResponse("Could not encode plugin call arguments as JSON")
         }
@@ -262,7 +364,7 @@ final class JavaScriptCorePluginRuntime: PluginRuntime {
 
     func call<T: Decodable>(_ function: String, arguments: [Any]) async throws -> T {
         let json = try await callJSON(function, arguments: arguments)
-        let data = try JSONSerialization.data(withJSONObject: json)
+        let data = try JSONSafety.jsonData(from: json, options: [.fragmentsAllowed])
         guard data.count <= PluginLimits.maxResponseBytes else {
             throw PluginError.limitExceeded("Plugin response exceeds \(PluginLimits.maxResponseBytes) bytes")
         }
@@ -317,11 +419,7 @@ final class JavaScriptCorePluginRuntime: PluginRuntime {
     // MARK: - Helpers
 
     private func jsonString(of value: Any) throws -> String {
-        let data = try JSONSerialization.data(withJSONObject: value, options: [])
-        guard let string = String(data: data, encoding: .utf8) else {
-            throw PluginError.invalidResponse("Could not encode plugin call arguments as JSON")
-        }
-        return string
+        try JSONSafety.jsonText(from: value, options: [])
     }
 
     /// Wait for a JS Promise value to settle, polling on a background

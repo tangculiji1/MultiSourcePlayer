@@ -183,11 +183,15 @@ struct VideoBrowserView: View {
 
         // TVBox cinema sites: ask each enabled site for its front page so
         // the wall has content without needing a search first. JS sites
-        // (kind != .cms) are skipped: they have no MacCMS API to ask.
+        // (kind != .cms) have no MacCMS API; their spider runtime
+        // answers `homeVod` instead.
         var latest: [MediaItem] = []
         for config in tvBoxManager.configs.filter({ $0.isEnabled && $0.kind == .cms }).prefix(4) {
             let site = TVBoxSite(name: config.name, api: config.apiURL, searchable: true, ext: config.ext)
             latest += await TVBoxCMSClient.latest(site: site, configId: config.id, limit: 12)
+        }
+        for config in tvBoxManager.configs.filter({ $0.isEnabled && $0.kind == .js }).prefix(4) {
+            latest += await TVBoxSpiderClient.shared.latest(config: config, limit: 12)
         }
         var seen = Set<String>()
         tvBoxItems = latest.filter { seen.insert($0.pluginId + "/" + $0.id).inserted }
@@ -600,8 +604,34 @@ struct VideoDetailView: View {
             present(episode)
             return
         }
-        guard resolvingEpisodeId == nil,
-              let plugin = pluginManager.enabledPlugins.first(where: { $0.id == item.pluginId }) else { return }
+        guard resolvingEpisodeId == nil else { return }
+        // TVBox JS sources resolve through the spider runtime, not a
+        // plugin: the episode's play address lives in the client's
+        // cache from `detail`.
+        if item.pluginId.hasPrefix("tvbox:") {
+            let configId = String(item.pluginId.dropFirst("tvbox:".count))
+            guard let config = tvBoxManager.configs.first(where: { $0.id == configId }),
+                  config.kind == .js else { return }
+            resolvingEpisodeId = episode.id
+            Task {
+                defer { resolvingEpisodeId = nil }
+                switch await TVBoxSpiderClient.shared.resolvePlay(config: config, episode: episode) {
+                case .direct(let url):
+                    var resolved = episode
+                    resolved.playURL = url
+                    if let slot = episodes.firstIndex(where: { $0.id == episode.id }) {
+                        episodes[slot].playURL = url
+                    }
+                    present(resolved)
+                case .unsupported(let reason):
+                    errorMessage = reason
+                case .unavailable:
+                    errorMessage = "取不到这一集的播放地址，请换个源试试。"
+                }
+            }
+            return
+        }
+        guard let plugin = pluginManager.enabledPlugins.first(where: { $0.id == item.pluginId }) else { return }
         resolvingEpisodeId = episode.id
         Task {
             defer { resolvingEpisodeId = nil }
@@ -646,8 +676,17 @@ struct VideoDetailView: View {
                 errorMessage = "提供该内容的 TVBox 源已被删除。"
                 return
             }
-            guard config.kind == .cms else {
-                errorMessage = "这个源是 JS 源，App 暂不支持播放（需要 JS 爬虫运行时）。"
+            guard config.kind == .cms || config.kind == .js else {
+                errorMessage = "这个源暂不支持播放。"
+                return
+            }
+            if config.kind == .js {
+                episodes = await TVBoxSpiderClient.shared.episodes(config: config, item: item)
+                if episodes.isEmpty {
+                    errorMessage = "该源没有返回可播放的集数（可能是需要登录或内容已下架）。"
+                } else {
+                    await prefetchFirstJSPlayURL(config: config)
+                }
                 return
             }
             let site = TVBoxSite(name: config.name, api: config.apiURL, searchable: true, ext: config.ext)
@@ -677,6 +716,19 @@ struct VideoDetailView: View {
     private func prefetchFirstPlayURL(plugin: InstalledPlugin) async {
         guard let first = episodes.first, first.playURL == nil else { return }
         guard let url = try? await pluginManager.playURL(episodeId: first.id, on: plugin) else { return }
+        if let slot = episodes.firstIndex(where: { $0.id == first.id }) {
+            episodes[slot].playURL = url
+        }
+    }
+
+    /// Same prefetch for TVBox JS sources: spider `detail` only hands
+    /// out play *addresses*, and the first episode's direct URL is
+    /// resolved here so tapping Play starts at once. A Bilibili
+    /// episode resolves to `.unsupported` (DASH segments only) — its
+    /// URL stays nil and the reason is shown when the user taps it.
+    private func prefetchFirstJSPlayURL(config: TVBoxConfig) async {
+        guard let first = episodes.first, first.playURL == nil else { return }
+        guard case .direct(let url) = await TVBoxSpiderClient.shared.resolvePlay(config: config, episode: first) else { return }
         if let slot = episodes.firstIndex(where: { $0.id == first.id }) {
             episodes[slot].playURL = url
         }

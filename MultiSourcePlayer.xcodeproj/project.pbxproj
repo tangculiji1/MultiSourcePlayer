@@ -12,6 +12,7 @@
 		300000000000000000000003 /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000003 /* Models.swift */; };
 		300000000000000000000004 /* PluginManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000004 /* PluginManager.swift */; };
 		300000000000000000000030 /* IDuanJuRuntime.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20000000000000000000003F /* IDuanJuRuntime.swift */; };
+		3000000000000000000000A3 /* TVBoxSpiderRuntime.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2000000000000000000000A3 /* TVBoxSpiderRuntime.swift */; };
 		3000000000000000000000A1 /* KSPlayerEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2000000000000000000000A1 /* KSPlayerEngine.swift */; };
 		300000000000000000000031 /* IDuanJuSubscription.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000040 /* IDuanJuSubscription.swift */; };
 		300000000000000000000005 /* PluginRuntime.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000005 /* PluginRuntime.swift */; };
@@ -131,6 +132,7 @@
 		200000000000000000000005 /* PluginRuntime.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PluginRuntime.swift; sourceTree = "<group>"; };
 		2000000000000000000000A1 /* KSPlayerEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KSPlayerEngine.swift; sourceTree = "<group>"; };
 		20000000000000000000003F /* IDuanJuRuntime.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IDuanJuRuntime.swift; sourceTree = "<group>"; };
+		2000000000000000000000A3 /* TVBoxSpiderRuntime.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TVBoxSpiderRuntime.swift; sourceTree = "<group>"; };
 		200000000000000000000040 /* IDuanJuSubscription.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IDuanJuSubscription.swift; sourceTree = "<group>"; };
 		200000000000000000000006 /* MediaStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaStore.swift; sourceTree = "<group>"; };
 		200000000000000000000007 /* SearchService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SearchService.swift; sourceTree = "<group>"; };
@@ -398,6 +400,7 @@
 				20000000000000000000002C /* PluginSubscription.swift */,
 				20000000000000000000002D /* M3UParser.swift */,
 				20000000000000000000003F /* IDuanJuRuntime.swift */,
+				2000000000000000000000A3 /* TVBoxSpiderRuntime.swift */,
 				200000000000000000000040 /* IDuanJuSubscription.swift */,
 			);
 			path = Plugins;
@@ -614,6 +617,7 @@
 				30000000000000000000001C /* msp_quickjs_bridge.c in Sources */,
 				30000000000000000000001D /* PluginSubscription.swift in Sources */,
 				300000000000000000000030 /* IDuanJuRuntime.swift in Sources */,
+				3000000000000000000000A3 /* TVBoxSpiderRuntime.swift in Sources */,
 				300000000000000000000031 /* IDuanJuSubscription.swift in Sources */,
 				30000000000000000000001E /* M3UParser.swift in Sources */,
 				30000000000000000000001F /* TVBoxConfig.swift in Sources */,

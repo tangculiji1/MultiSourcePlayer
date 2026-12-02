@@ -365,7 +365,7 @@ final class PluginManager: ObservableObject {
             let text = String(decoding: textData, as: UTF8.self)
             return try await call(parseFunction, on: plugin, arguments: [["text": text]])
         }
-        let rawData = try JSONSerialization.data(withJSONObject: raw)
+        let rawData = try JSONSafety.jsonData(from: raw, options: [.fragmentsAllowed])
         return try JSONDecoder().decode(T.self, from: rawData)
     }
 

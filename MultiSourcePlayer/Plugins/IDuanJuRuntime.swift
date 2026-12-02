@@ -94,7 +94,7 @@ final class IDuanJuRuntime: PluginRuntime {
 
     func call<T: Decodable>(_ function: String, arguments: [Any]) async throws -> T {
         let json = try await callJSON(function, arguments: arguments)
-        let data = try JSONSerialization.data(withJSONObject: json, options: [.fragmentsAllowed])
+        let data = try JSONSafety.jsonData(from: json, options: [.fragmentsAllowed])
         guard data.count <= PluginLimits.maxResponseBytes else {
             throw PluginError.limitExceeded("Plugin response exceeds \(PluginLimits.maxResponseBytes) bytes")
         }
@@ -397,7 +397,10 @@ final class IDuanJuRuntime: PluginRuntime {
         if let body = options["body"] {
             if let text = body as? String {
                 request.httpBody = text.data(using: .utf8)
-            } else if let data = try? JSONSerialization.data(withJSONObject: body) {
+            } else if let data = try? JSONSafety.jsonData(from: body) {
+                // Sanitized first: a body carrying NaN/Infinity (or any
+                // non-JSON value) used to raise an NSException here that
+                // Swift try? cannot catch, aborting the app.
                 request.httpBody = data
             }
         }
@@ -429,16 +432,20 @@ final class IDuanJuRuntime: PluginRuntime {
     // MARK: - JS helpers
 
     private static func jsonText(_ value: Any) throws -> String {
-        if JSONSerialization.isValidJSONObject(value),
-           let data = try? JSONSerialization.data(withJSONObject: value, options: [.fragmentsAllowed]) {
+        if let data = try? JSONSafety.jsonData(from: value, options: [.fragmentsAllowed]) {
             return String(decoding: data, as: UTF8.self)
         }
         return "null"
     }
 
+    /// Encode one string as a JSON string literal (e.g. `"home"`).
+    /// A bare String is a top-level fragment: serializing it WITHOUT
+    /// `.fragmentsAllowed` raises an NSException ("Invalid top-level
+    /// type in JSON write") that Swift `try` cannot catch — this was
+    /// the short-drama crash (every i短剧 call runs through here
+    /// first, in `callJSON`). With `.fragmentsAllowed` it encodes fine.
     private static func jsString(_ value: String) throws -> String {
-        let data = try JSONSerialization.data(withJSONObject: value)
-        return String(decoding: data, as: UTF8.self)
+        try JSONSafety.jsonText(from: value, options: [.fragmentsAllowed])
     }
 
     /// Turn any JS value into a Foundation JSON value (string, array, dict).
@@ -456,7 +463,7 @@ final class IDuanJuRuntime: PluginRuntime {
 
     private static func makeObject(_ value: Any?, in ctx: JSContext) -> JSValue? {
         guard let value else { return JSValue(nullIn: ctx) }
-        if let data = try? JSONSerialization.data(withJSONObject: value, options: [.fragmentsAllowed]),
+        if let data = try? JSONSafety.jsonData(from: value, options: [.fragmentsAllowed]),
            let text = String(data: data, encoding: .utf8) {
             return ctx.evaluateScript("(\(text))")
         }
@@ -487,13 +494,18 @@ final class IDuanJuRuntime: PluginRuntime {
         var storage = loadStorage(plugin: plugin, base: base)
         if let value, JSONSerialization.isValidJSONObject(value) {
             storage[key] = value
-        } else if let value, value is String || value is NSNumber {
+        } else if let number = value as? NSNumber, number.doubleValue.isFinite {
+            // A bare number (e.g. a count a plugin stored). NaN/±Infinity
+            // would raise inside data(withJSONObject:) below, so they are
+            // dropped instead of stored.
+            storage[key] = number
+        } else if value is String {
             storage[key] = value
         } else {
             storage.removeValue(forKey: key)
         }
         try? FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
-        guard let data = try? JSONSerialization.data(withJSONObject: storage) else { return }
+        guard let data = try? JSONSafety.jsonData(from: storage) else { return }
         try? data.write(to: storageURL(plugin: plugin, base: base), options: [.atomic])
     }
 

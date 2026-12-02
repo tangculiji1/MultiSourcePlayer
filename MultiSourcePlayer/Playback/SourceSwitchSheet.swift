@@ -142,11 +142,20 @@ struct SourceSwitchSheet: View {
             ))
         }
 
-        // 2) TVBox / MacCMS sites. JS sites are skipped: they have no
-        // MacCMS API to search.
+        // 2) TVBox / MacCMS sites. JS sites are searched through their
+        // spider runtime (same TVBox vod shape back).
         for config in tvBoxManager.configs where config.isEnabled && config.kind == .cms {
             let site = TVBoxSite(name: config.name, api: config.apiURL, searchable: true, ext: config.ext)
             let hits = await TVBoxCMSClient.search(site: site, query: query, configId: config.id)
+            guard let hit = Self.bestMatch(in: hits, query: query) else { continue }
+            found.append(SourceRow(
+                sourceName: config.name,
+                hit: hit,
+                episodeCount: hit.episodeCount
+            ))
+        }
+        for config in tvBoxManager.configs where config.isEnabled && config.kind == .js {
+            let hits = await TVBoxSpiderClient.shared.search(config: config, query: query)
             guard let hit = Self.bestMatch(in: hits, query: query) else { continue }
             found.append(SourceRow(
                 sourceName: config.name,
