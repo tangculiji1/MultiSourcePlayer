@@ -1,140 +1,280 @@
-# Build an unsigned iOS IPA for MultiSourcePlayer with GitHub Actions.
-#
-# What it does:
-#   1. Checks out this repo on a macOS runner with Xcode.
-#   2. Archives the MultiSourcePlayer scheme for generic iOS devices
-#      WITHOUT code signing (CODE_SIGNING_ALLOWED=NO).
-#   3. Packs the resulting .app into an unsigned .ipa (Payload/*.app),
-#      writes SHA256SUMS.txt, and uploads it as a workflow artifact.
-#
-# What it does NOT do:
-#   - No Apple Developer account, certificate, or provisioning profile
-#     is needed, and none is used. The IPA is UNSIGNED.
-#   - It does not publish to the App Store, TestFlight, or any store.
-#
-# How to use it:
-#   1. Push this repo to GitHub (see README.md, "用 GitHub Actions 打 IPA").
-#   2. Open the repo on GitHub -> Actions -> "Build iOS IPA" -> Run workflow.
-#      A push to the main branch also triggers it automatically.
-#   3. When the run finishes, download the artifact
-#      "MultiSourcePlayer-unsigned-ipa" from the run page, unzip it,
-#      and sideload the .ipa with TrollStore, AltStore / SideStore,
-#      Sideloadly, or your own signing tool. The IPA itself is unsigned,
-#      so it must be signed before it can be installed on a real iPhone.
-#   4. Artifacts are kept for 30 days. The build number is the
-#      GitHub Actions run number (CURRENT_PROJECT_VERSION).
-#
-# SPDX-License-Identifier: GPL-3.0-only
-
 name: Build iOS IPA
+run-name: Build unsigned iOS IPA ${{ inputs.build_number || github.run_number }}
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - "MultiSourcePlayer/**"
-      - "MultiSourcePlayer.xcodeproj/**"
-      - "Plugins/**"
-      - ".github/workflows/build-ios-ipa.yml"
   workflow_dispatch:
     inputs:
-      build-number:
-        description: "Build number (leave empty to use the Actions run number)"
+      build_number:
+        description: 'Build number (leave empty to use the workflow run number)'
         required: false
-        default: ""
+        type: string
+  push:
+    branches: [yingxia-base]
+    paths:
+      - '.github/workflows/build-ios-ipa.yml'
+      - 'App/**'
+      - 'Config/**'
+      - 'Runtime/**'
+      - 'Scripts/**'
+      - 'Tests/BuildPipeline/**'
+      - 'Sources/**'
+      - 'Vendor/**'
+      - 'Package.swift'
+      - 'Package.resolved'
+      - 'project.yml'
 
 permissions:
   contents: read
 
+concurrency:
+  group: ios-ipa-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
-  build-ipa:
-    name: Build unsigned IPA
-    runs-on: macos-15
+  build:
+    runs-on: macos-15-intel
+    timeout-minutes: 360
+    defaults:
+      run:
+        shell: bash
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+      JOBS: '2'
+      TVBOX_CACHE: ${{ github.workspace }}/build/download-cache
+      CI_BUILD_NUMBER: ${{ inputs.build_number || github.run_number }}
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - name: Check out source
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5, Node 24
+        with:
+          persist-credentials: false
 
-      - name: Show Xcode version
+      - name: Fetch upstream asset images (PNGs)
         run: |
+          # Binary asset PNGs cannot be pushed through the GitHub App connector
+          # (push-files rejects non-UTF-8 content) and cannot be uploaded as
+          # folders through the web UI, so fetch them from the pinned upstream
+          # commit at build time instead (yingxiaios 1.8.13, GPL-3.0, see
+          # THIRD_PARTY_NOTICES.md). The Contents.json files are in the repo
+          # already; only the PNGs are missing.
+          rm -rf /tmp/yingxia-assets
+          git clone --filter=blob:none --no-checkout https://github.com/fei256/yingxiaios.git /tmp/yingxia-assets
+          git -C /tmp/yingxia-assets sparse-checkout set App/Assets.xcassets Config/iOS/Assets.xcassets
+          git -C /tmp/yingxia-assets checkout a30d601
+          cp -R /tmp/yingxia-assets/App/Assets.xcassets/. App/Assets.xcassets/
+          cp -R /tmp/yingxia-assets/Config/iOS/Assets.xcassets/. Config/iOS/Assets.xcassets/
+          echo "PNG count: $(find App/Assets.xcassets Config/iOS/Assets.xcassets -name '*.png' | wc -l)"
+
+      - name: Check source layout and regression cases
+        run: |
+          mkdir -p build/ci
+          # Connector-pushed branches store scripts as 100644; restore the exec bit
+          # before the layout check (which verifies the working-tree bit).
+          chmod +x Scripts/*.py Scripts/*.sh
+          python3 Scripts/preflight-ios-source.py --report build/ci/source-preflight.json
+          python3 -m unittest discover -s Tests/BuildPipeline -v 2>&1 | tee build/ci/pipeline-tests.log
+
+      - name: Check build environment
+        run: |
+          mkdir -p build/ci
+          ci_xcode_path=/Applications/Xcode_16.1.app/Contents/Developer
+          test -d "$ci_xcode_path" || { echo 'Xcode 16.1 is missing from this runner image.' >&2; exit 1; }
+          sudo xcode-select --switch "$ci_xcode_path"
+          xcrun simctl list > /dev/null
+          python3 - <<'PY'
+          import os
+          import re
+          number = os.environ['CI_BUILD_NUMBER']
+          if not re.fullmatch(r'[1-9][0-9]*', number):
+              raise SystemExit('Build number must be a positive integer.')
+          PY
           xcodebuild -version
-          xcode-select -p
-          ls /Applications | grep -i xcode || true
+          xcrun --sdk iphoneos --show-sdk-version
+          brew install xcodegen ripgrep pkgconf
+          xcodegen --version
 
-      # FFmpegKit declares swift-tools-version 6.1, and only Xcode 26 or later
-      # ships a SwiftPM able to read that, so prefer the newest available and
-      # fall back to the Xcode 16 line the older builds used.
-      - name: Select the newest Xcode
+      - name: Type-check native drag provider
         run: |
-          latest=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
-          if [ -z "$latest" ]; then
-            latest=$(ls -d /Applications/Xcode_16*.app 2>/dev/null | sort -V | tail -1)
-          fi
-          if [ -z "$latest" ]; then
-            latest="/Applications/Xcode.app"
-          fi
-          echo "using $latest"
-          sudo xcode-select -s "$latest/Contents/Developer"
-          xcodebuild -version
+          python3 - <<'PY'
+          from pathlib import Path
+          source = Path('App/LocalSettingsReorderRow.swift').read_text()
+          marker = 'private struct LocalSettingsRowFrames:'
+          if source.count(marker) != 1 or 'enum LocalSettingsReorderProvider' not in source:
+              raise SystemExit('Drag provider preflight needs updating for the current source layout.')
+          provider = source.split(marker, 1)[0].replace('import TVCore\n', '')
+          Path('build/ci/reorder-provider.swift').write_text(provider)
+          PY
+          xcrun swiftc -typecheck -swift-version 6 -target arm64-apple-ios16.2 \
+            -sdk "$(xcrun --sdk iphoneos --show-sdk-path)" build/ci/reorder-provider.swift
 
-      - name: Resolve build number
-        id: build-number
+      - name: Restore iOS 18.1 platform package
+        id: platform-cache
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5, Node 24
+        with:
+          key: ios-platform-18.1-${{ runner.os }}-${{ runner.arch }}-v2
+          restore-keys: ios-platform-18.1-${{ runner.os }}-${{ runner.arch }}-v1
+          path: build/ios-platform-cache
+
+      - name: Install iOS 18.1 platform
+        id: ios-platform
         run: |
-          if [ -n "${{ inputs.build-number }}" ]; then
-            echo "number=${{ inputs.build-number }}" >> "$GITHUB_OUTPUT"
-          else
-            echo "number=${{ github.run_number }}" >> "$GITHUB_OUTPUT"
-          fi
+          python3 Scripts/prepare-ios-platform.py --version 18.1 --report build/ci/platform-check.json \
+            2>&1 | tee build/ci/ios-platform.log
 
-      - name: Archive (unsigned)
+      - name: Save iOS 18.1 platform package
+        if: steps.platform-cache.outputs.cache-hit != 'true' && steps.ios-platform.outputs.cacheable == 'true'
+        continue-on-error: true
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5, Node 24
+        with:
+          key: ${{ steps.platform-cache.outputs.cache-primary-key }}
+          path: build/ios-platform-cache
+
+      - name: Restore native dependencies
+        id: native-cache
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5, Node 24
+        with:
+          key: ios-native-v2-${{ runner.os }}-${{ runner.arch }}-xcode16.1-${{ hashFiles('Scripts/**', 'Vendor/**', 'Runtime/PythonHost/**', 'Config/Python/**', 'Package.resolved') }}
+          path: |
+            build/tools
+            build/download-cache
+            build/downloads
+            build/apple-python
+            build/ApplePython
+            build/AVSNative
+            build/Disc
+            build/FFmpeg
+            build/NativeASR
+            Vendor/NativeASR/sources
+            Vendor/NativeASR/TVASR.xcframework
+            Vendor/AVSNative/sources
+            Vendor/DiscNative/sources
+
+      - name: Select pinned Python build interpreter
         run: |
-          set -euo pipefail
-          xcodebuild \
-            -project MultiSourcePlayer.xcodeproj \
-            -scheme MultiSourcePlayer \
-            -configuration Release \
-            -destination 'generic/platform=iOS' \
-            -archivePath build/MultiSourcePlayer.xcarchive \
-            CURRENT_PROJECT_VERSION="${{ steps.build-number.outputs.number }}" \
-            CODE_SIGNING_ALLOWED=NO \
-            CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGN_IDENTITY="" \
-            DEVELOPMENT_TEAM="" \
-            AD_HOC_CODE_SIGNING_ALLOWED=YES \
-            archive
-          ls -lh build/MultiSourcePlayer.xcarchive/Products/Applications/
+          ci_host_python="$(bash Scripts/fetch-build-python.sh)"
+          echo "HOST_PYTHON=$ci_host_python" >> "$GITHUB_ENV"
 
-      - name: Pack unsigned IPA
+      - name: Prepare pinned iOS dependencies
         run: |
-          set -euo pipefail
-          APP_PATH="build/MultiSourcePlayer.xcarchive/Products/Applications/MultiSourcePlayer.app"
-          test -d "$APP_PATH" || { echo "ERROR: .app not found at $APP_PATH"; exit 1; }
-          BUILD_NUMBER="${{ steps.build-number.outputs.number }}"
-          IPA_NAME="MultiSourcePlayer-1.0.0-build${BUILD_NUMBER}-iOS17-unsigned.ipa"
-          echo "IPA_NAME=$IPA_NAME" >> "$GITHUB_ENV"
-          mkdir -p artifacts Payload
-          cp -R "$APP_PATH" Payload/
-          # Strip any leftover code signature so the IPA is cleanly unsigned.
-          rm -rf Payload/MultiSourcePlayer.app/_CodeSignature || true
-          /usr/bin/zip -qr "artifacts/$IPA_NAME" Payload
-          rm -rf Payload
-          ls -lh "artifacts/$IPA_NAME"
-          unzip -l "artifacts/$IPA_NAME" | head -30
-          (cd artifacts && shasum -a 256 "$IPA_NAME" > SHA256SUMS.txt)
-          cat artifacts/SHA256SUMS.txt
-          {
-            echo "## MultiSourcePlayer IPA"
-            echo ""
-            echo "- File: \`$IPA_NAME\`"
-            echo "- Build number: \`$BUILD_NUMBER\`"
-            echo "- Commit: \`${{ github.sha }}\`"
-            echo "- Signed: **no — unsigned, sign it yourself before installing**"
-            echo "- Install with: TrollStore, AltStore / SideStore, Sideloadly, or your own signing tool."
-          } >> "$GITHUB_STEP_SUMMARY"
+          python3 - <<'PY' 2>&1 | tee build/ci/dependencies.log
+          import subprocess
+          import sys
+          import time
+          command = [sys.executable, 'Scripts/prepare-ios-dependencies.py',
+                     '--skip-package-resolution']
+          for attempt in range(1, 4):
+              result = subprocess.run(command)
+              if result.returncode == 0:
+                  break
+              if attempt == 3:
+                  raise SystemExit(result.returncode)
+              print(f'Dependency preparation failed; retrying attempt {attempt + 1}/3.', flush=True)
+              time.sleep(15)
+          PY
 
-      - name: Upload IPA artifact
-        uses: actions/upload-artifact@v4
+      - name: Save native dependencies
+        if: steps.native-cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5, Node 24
+        with:
+          key: ${{ steps.native-cache.outputs.cache-primary-key }}
+          path: |
+            build/tools
+            build/download-cache
+            build/downloads
+            build/apple-python
+            build/ApplePython
+            build/AVSNative
+            build/Disc
+            build/FFmpeg
+            build/NativeASR
+            Vendor/NativeASR/sources
+            Vendor/NativeASR/TVASR.xcframework
+            Vendor/AVSNative/sources
+            Vendor/DiscNative/sources
+
+      - name: Restore pinned Swift packages
+        id: swift-cache
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5, Node 24
+        with:
+          key: ios-swift-v1-${{ runner.os }}-${{ runner.arch }}-xcode16.1-${{ hashFiles('Package.resolved') }}
+          path: build/SourcePackages
+
+      - name: Resolve pinned Swift packages
+        run: |
+          for ci_attempt in 1 2 3; do
+            if xcodebuild -resolvePackageDependencies -project Yingxia-iOS.xcodeproj \
+              -scheme TVBox-iOS -clonedSourcePackagesDirPath build/SourcePackages \
+              -onlyUsePackageVersionsFromResolvedFile 2>&1 | tee build/ci/swift-packages.log; then
+              break
+            fi
+            test "$ci_attempt" -lt 3 || exit 1
+            sleep 15
+          done
+
+      - name: Save pinned Swift packages
+        if: steps.swift-cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5, Node 24
+        with:
+          key: ${{ steps.swift-cache.outputs.cache-primary-key }}
+          path: build/SourcePackages
+
+      - name: Build and validate unsigned IPA
+        run: |
+          python3 Scripts/build-ios-ipa.py --check --build-number "$CI_BUILD_NUMBER" --jobs "$JOBS"
+          python3 Scripts/build-ios-ipa.py --build-number "$CI_BUILD_NUMBER" --jobs "$JOBS" 2>&1 | tee build/ci/build.log
+
+      - name: Upload IPA and validation reports
+        id: ipa-artifact
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6, Node 24
         with:
           name: MultiSourcePlayer-unsigned-ipa
-          path: artifacts/
-          retention-days: 30
+          path: |
+            artifacts/latest/*.ipa
+            artifacts/latest/SHA256SUMS.txt
+            artifacts/latest/ipa-delivery.json
+            artifacts/latest/ipa-validation.json
+            artifacts/latest/player-validation.json
           if-no-files-found: error
+          overwrite: true
+          compression-level: 0
+          retention-days: 30
+
+      - name: Write download summary
+        env:
+          IPA_ARTIFACT_URL: ${{ steps.ipa-artifact.outputs.artifact-url }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          report = json.loads(Path('artifacts/latest/ipa-delivery.json').read_text())
+          text = (f"## MultiSourcePlayer v2 / build {report['build']}\n\n"
+                  f"[Download IPA and validation reports]({os.environ['IPA_ARTIFACT_URL']})\n\n"
+                  f"Minimum iOS: {report['minimum_ios']}. The IPA is unsigned; sign it before installation.\n\n"
+                  f"IPA size: {report['bytes'] / 1024**2:.1f} MiB. Large compiler logs are in the separate diagnostics artifact.\n\n"
+                  f"Source commit: `{report['source_commit']}`. Validation covers linked binaries; device playback still needs testing.\n\n"
+                  f"SHA-256: `{report['sha256']}`\n")
+          with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as summary:
+              summary.write(text)
+          PY
+
+      - name: Upload build diagnostics
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6, Node 24
+        with:
+          name: iOS-build${{ env.CI_BUILD_NUMBER }}-logs-${{ github.run_attempt }}
+          path: |
+            build/ci/*.log
+            build/ci/*.json
+            build/ipa/*.log
+            build/ipa/*.json
+            build/ipa/*.txt
+            build/apple-python/**/*.log
+            build/FFmpeg/**/*.log
+            build/AVSNative/**/*.log
+            build/Disc/**/*.log
+            build/NativeASR/**/*.log
+          if-no-files-found: ignore
+          retention-days: 14
+          compression-level: 6
