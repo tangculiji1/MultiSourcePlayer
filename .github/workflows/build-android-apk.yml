@@ -77,10 +77,14 @@ jobs:
 
       - name: Prepare Flutter client
         run: |
+          mkdir -p android/native_android_client/android/app/libs
           cp android/native_android_core/build/yingxia_core.aar \
              android/native_android_client/android/app/libs/yingxia_core.aar
           # Launcher icons are upstream's own assets; they are not bundled
           # in this repo (binary), so fetch them at build time.
+          for d in mdpi hdpi xhdpi xxhdpi xxxhdpi; do
+            mkdir -p "android/native_android_client/android/app/src/main/res/mipmap-$d"
+          done
           for d in mdpi hdpi xhdpi xxhdpi xxxhdpi; do
             curl -fsSL -o "android/native_android_client/android/app/src/main/res/mipmap-$d/ic_launcher.png" \
               "https://raw.githubusercontent.com/vict1238/YingXia/main/native_android_client/android/app/src/main/res/mipmap-$d/ic_launcher.png"
