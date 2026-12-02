@@ -1,112 +1,64 @@
-# Third-Party Notices
+# MultiSourcePlayer v2 — Third-Party Notices
 
-MultiSourcePlayer is licensed under the GNU General Public License v3.0
-(GPL-3.0, see `LICENSE`). This file records the upstream projects whose
-*feature ideas* were re-implemented in this app's own Swift code, and the
-third-party code that is actually bundled.
+MultiSourcePlayer v2 is based on
+[fei256/yingxiaios](https://github.com/fei256/yingxiaios) (GNU GPL version 3,
+snapshot head `a30d601`), itself derived from jo32/tvbox-silicon. This
+project is licensed under the GNU General Public License version 3 (see
+[LICENSE](LICENSE)). The notices below cover the main third-party
+components carried in this repository. Component licenses in
+`Vendor/*/LICENSE*`, `Vendor/*/licenses/`, `Vendor/*/UPSTREAM.md` and
+`App/Resources/ThirdPartyNotices.txt` remain authoritative.
 
-**Important: no upstream source files were copied verbatim into this
-project, and no upstream content-source lists, plugin subscription URLs,
-or scrapers were bundled.** Every feature listed below was re-implemented
-from scratch in this repository's Swift code, based on the upstream
-projects' public descriptions (READMEs / feature lists). The app still
-ships with no real content sources — only the bundled public-domain
-sample plugin.
+## Included components
 
-## iDuanJu (i短剧)
+- **KSPlayer** — https://github.com/kingslay/KSPlayer
+  Source revision `be7f60d3b94a0941c643fe8699113cfce4f08e83`. GNU GPL version 3.
+  Local playback engine and Metal renderer.
+- **QuickJS (quickjs-ng)** — https://github.com/quickjs-ng/quickjs, tag `v0.17.0`
+  MIT License. JavaScript engine used by the script runtime.
+- **FFmpegKit compatibility code** — https://github.com/kingslay/FFmpegKit,
+  tag `6.1.4`, commit `c32be9bfb628042737ad3ef622e930c5c7b15954`
+  GNU GPL version 3. Bridge headers/code only; no prebuilt FFmpegKit
+  framework is downloaded or linked.
+- **swift-perception** — https://github.com/pointfreeco/swift-perception,
+  version `2.0.10`. MIT License.
+- **swift-syntax** — https://github.com/swiftlang/swift-syntax,
+  version `600.0.1`. Apache License 2.0.
+- **FongMi/TV JavaScript assets** — https://github.com/FongMi/TV
+  GNU GPL version 3. Reference commits `c616c0aa3613e87529791587a9f71b78c278c991`
+  (cheerio.min.js, crypto-js.js) and `4a11089cb6a1377cbf437ebccd24468296357132`
+  (cat.js, gbk.js, similarity.js), unmodified.
+- **FFmpeg, davs2, uavs3d, libbluray and other native dependencies** —
+  built from the pinned upstream sources recorded in
+  `Vendor/dependency-downloads.json` and the `Scripts/build-*.sh` scripts.
+  FFmpeg itself is fetched from upstream at build time; davs2 is
+  GPL-2.0-or-later and uavs3d is BSD-3-Clause. The combined FFmpeg build in
+  v2 enables GPL components (davs2) and must **not** be described as
+  LGPL-only.
 
-- Project: https://github.com/my-name-is-alan/iDuanJu
-- License: GNU General Public License v3.0 (GPL-3.0)
-- Description: "免费开源的 iOS 多源短剧/视频/漫画/Telegram 聚合播放器
-  （SwiftUI + QuickJS 插件沙箱）。GPL-3.0，禁止付费分发。"
-- Features re-implemented here (own code, no upstream code copied):
-  - idj1-style plugin system: single-file JS plugin, QuickJS sandbox,
-    manifest-declared domains only, SHA-256 pin on install, optional
-    Ed25519 author signature field (`PluginManifest` v2 fields,
-    `DomainAllowlist`, `PluginSubscription.swift`).
-  - Plugin subscription lists, manual paste import, link import,
-    M3U import (`PluginSubscription.swift`, `M3UParser.swift`).
-  - TVBox config model: CMS / T4 / JS / Python types, source speed
-    test, unified detail/player routing (`TVBox/TVBoxConfig.swift`,
-    `TVBox/TVBoxManager.swift`). JAR execution and Python/Node
-    runtimes are NOT implemented (see README, out of scope).
-  - Novel reading: local TXT/EPUB import, Legado-compatible
-    book-source rule model, paging/scrolling, font/theme, offline
-    cache, TTS (`Novel/BookModels.swift`, `NovelLibraryView.swift`,
-    `NovelReaderView.swift`).
-  - Manga: vertical immersive reading, horizontal paging,
-    continuous chapter loading, progress, favorites (pre-existing
-    `MangaLibraryView.swift`, extended by the same patterns).
-  - Playback gestures: tap show/hide, double-tap seek, long-press
-    temporary speed, swipe brightness/volume, pinch zoom fit/fill
-    (`Playback/PlayerGestures.swift`, `VideoPlayerView.swift`,
-    `ShortDramaPlayerView.swift`).
-  - Utilities: PiP, auto-play next, speed/aspect memory, sleep
-    timer, danmaku style settings, audio/subtitle switching,
-    favorites, resume (`Playback/PlaybackSettings.swift`).
-  - GPU sharpening: implemented as a Core Image sharpening
-    approximation (`VideoUpscale`), not the upstream MPVKit path.
-  - Playback kernels: this app uses iOS AVPlayer only. The upstream
-    MPVKit (LGPL libmpv + FFmpeg) option is NOT integrated.
+## Excluded in v2
 
-## YingXia (映匣)
-
-- Project: https://github.com/vict1238/YingXia
-- License: GNU General Public License v3.0 or later (GPL-3.0-or-later)
-- Description: multi-source video search/playback app (Go/Flutter,
-  Windows/Android).
-- Features re-implemented here (own code, no upstream code copied):
-  - Search with Chinese approximate title matching, pinyin and
-    initials (`Services/PinyinSearch.swift`); search shows per-source
-    progress, is cancellable, and prioritises accessible results
-    (`Services/SearchService.swift`, `Views/SearchView.swift`).
-  - Source management: enable/disable, speed test, update, custom
-    CMS interfaces (`Services/SourceManager.swift`,
-    `Views/SourcesView.swift`, `TVBox/`).
-  - Playback/resume: shared volume/speed/aspect/seek/cache/upscale
-    settings, favorites/history remember episode + breakpoint, clear
-    history clears breakpoints but keeps favorites
-    (`Services/MediaStore.swift`, `Playback/PlaybackSettings.swift`).
-  - Cache / source switching: on playback stall, offer switching to
-    another source for the same title and resume from the current
-    position (`Playback/SourceSwitchSheet.swift`,
-    `VideoPlayerView.swift` `onStalled`).
-  - HLS ad-skip based on manifest markers, can be turned off
-    (`AdSkip` in `Playback/PlaybackSettings.swift`, default off;
-    only segments explicitly marked as ads in the HLS manifest are
-    skipped — no heuristic ad detection).
-  - Optional upscale off/light/enhanced, default off, max 1920x1080,
-    auto-downgrade under render pressure (implemented via Core Image
-    sharpening, `VideoUpscale`).
-- NOT bundled: YingXia's 47 CMS source interfaces. This app ships no
-  source list at all; users add their own CMS configs one at a time.
-
-## YingXia iOS (映匣 iOS) — ideas only, no code
-
-- Project: https://github.com/fei256/yingxiaios
-- License: mixed (based on jo32/tvbox-silicon, FFmpeg GPL/nonfree,
-  AV3A not GPL).
-- **No code was copied from this repository.** Only feature ideas
-  from its README were taken: SwiftUI + QuickJS + KSPlayer-style
-  playback, danmaku, offline subtitles. Playback in this app is
-  AVPlayer only; danmaku is settings-only (no danmaku source);
-  subtitles use the AVPlayer media-selection track picker.
-
-## QuickJS (vendored engine)
-
-- Project: https://bellard.org/quickjs/ (Fabrice Bellard)
-- License: MIT (see `MultiSourcePlayer/Plugins/QuickJS/LICENSE-QuickJS`)
-- Version vendored: 2026-06-04 (see `VERSION-QuickJS`).
-- The QuickJS C sources in `MultiSourcePlayer/Plugins/QuickJS/` are
-  upstream code, used unmodified except for the app's own bridge
-  files (`msp_quickjs_bridge.c/.h`, GPL-3.0-only). `quickjs-libc`
-  is deliberately NOT vendored, so plugins have no file/process/
-  timer/socket API.
-
-## Other bundled content
-
-- Sample videos: Big Buck Bunny / Sintel / Tears of Steel, Blender
-  Foundation open movies (Creative Commons), served from Google's
-  public sample bucket. Placeholder manga pages: picsum.photos.
-  Both are demo-only and referenced, not redistributed, except for
-  three local placeholder PNGs in `MultiSourcePlayer/DemoManga/`.
+- **AV3A reference decoder — excluded in full.** The Dreamello/av3a
+  reference source, its local FFmpeg adapter, its build scripts and its
+  download/fetch paths were removed (Vendor/AV3A and all AV3A build,
+  validation and workflow references). v2 contains no AV3A source, no
+  AV3A decoder library and no AV3A decoding capability, and the FFmpeg
+  build no longer uses `--enable-nonfree`.
+- **`Transforms.swift` — rewritten for this project.** The original file
+  (`Vendor/KSPlayer/Sources/KSPlayer/Metal/Transforms.swift`, Voxxel
+  copyright, no license) was replaced with a clean-room rewrite by
+  MultiSourcePlayer contributors (GPL-3.0-only). The matrix entries are
+  identical, including the legacy euler angle convention the
+  device-motion code was built against.
+- **`jsencrypt.js` — excluded.** The unsigned bundled copy of jsencrypt
+  (`Sources/TVCore/ScriptAssets/js/lib/jsencrypt.js`) was removed, along
+  with its import in `Sources/TVCore/ScriptAssets/sites/_lite.js` and its
+  retired-library mapping. Note: `_lite.js` still exports `rsaEncrypt` /
+  `rsaDecrypt` helpers that used the `JSEncrypt` global, and the Guazi
+  site script calls them, so RSA PKCS#1 v1.5 from lite site scripts is
+  currently unserved until a native replacement is added (see the v2
+  build notes). The native crypto host (`ScriptCrypto.swift`) has no
+  PKCS#1 v1.5 RSA operation today.
+- **FFmpeg / libbluray / davs2 and similar runtimes** are not shipped in
+  this repository; they must be obtained and built separately under their
+  own upstream licenses, as the build scripts describe.
