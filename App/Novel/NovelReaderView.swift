@@ -9,6 +9,7 @@
 // (at your option) any later version.
 
 import AVFoundation
+import Perception
 import SwiftUI
 
 // MARK: - Novel reader
@@ -95,11 +96,13 @@ struct NovelReaderView: View {
             .navigationTitle(chapter?.title ?? book.title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button("关闭") { dismiss() }
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("目录") { showingChapters = true }
+                WithPerceptionTracking {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button("关闭") { dismiss() }
+                    }
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button("目录") { showingChapters = true }
+                    }
                 }
             }
             .sheet(isPresented: $showingChapters) {
