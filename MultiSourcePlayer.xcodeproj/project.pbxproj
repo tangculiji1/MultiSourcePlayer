@@ -29,9 +29,6 @@
 		300000000000000000000010 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000011 /* Assets.xcassets */; };
 		300000000000000000000011 /* sample-public-domain.js in Resources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000012 /* sample-public-domain.js */; };
 		300000000000000000000012 /* sample-manifest.json in Resources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000013 /* sample-manifest.json */; };
-		300000000000000000000013 /* page1.png in Resources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000015 /* page1.png */; };
-		300000000000000000000014 /* page2.png in Resources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000016 /* page2.png */; };
-		300000000000000000000015 /* page3.png in Resources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000017 /* page3.png */; };
 		300000000000000000000016 /* QuickJSEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000019 /* QuickJSEngine.swift */; };
 		300000000000000000000017 /* quickjs.c in Sources */ = {isa = PBXBuildFile; fileRef = 20000000000000000000001A /* quickjs.c */; };
 		300000000000000000000018 /* libregexp.c in Sources */ = {isa = PBXBuildFile; fileRef = 20000000000000000000001B /* libregexp.c */; };
@@ -151,9 +148,6 @@
 		200000000000000000000012 /* sample-public-domain.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; path = "Plugins/Examples/sample-public-domain.js"; sourceTree = SOURCE_ROOT; };
 		200000000000000000000013 /* sample-manifest.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "Plugins/Examples/sample-manifest.json"; sourceTree = SOURCE_ROOT; };
 		200000000000000000000014 /* plugin-api.d.ts */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.typescript; path = "Plugins/plugin-api.d.ts"; sourceTree = SOURCE_ROOT; };
-		200000000000000000000015 /* page1.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = page1.png; sourceTree = "<group>"; };
-		200000000000000000000016 /* page2.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = page2.png; sourceTree = "<group>"; };
-		200000000000000000000017 /* page3.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = page3.png; sourceTree = "<group>"; };
 		200000000000000000000018 /* module.modulemap */ = {isa = PBXFileReference; lastKnownFileType = text; path = module.modulemap; sourceTree = "<group>"; };
 		200000000000000000000019 /* QuickJSEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuickJSEngine.swift; sourceTree = "<group>"; };
 		20000000000000000000001A /* quickjs.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = quickjs.c; sourceTree = "<group>"; };
@@ -357,7 +351,6 @@
 				100000000000000000000019 /* Playback */,
 				10000000000000000000001A /* Novel */,
 				10000000000000000000001B /* Live */,
-				100000000000000000000016 /* DemoManga */,
 				400200000000000000000000 /* Vendor */,
 				20000000000000000000002B /* MultiSourcePlayer-Bridging-Header.h */,
 				200000000000000000000010 /* Info.plist */,
@@ -474,16 +467,6 @@
 			path = QuickJS;
 			sourceTree = "<group>";
 		};
-		100000000000000000000016 /* DemoManga */ = {
-			isa = PBXGroup;
-			children = (
-				200000000000000000000015 /* page1.png */,
-				200000000000000000000016 /* page2.png */,
-				200000000000000000000017 /* page3.png */,
-			);
-			path = DemoManga;
-			sourceTree = "<group>";
-		};
 /* End PBXGroup section */		100000000000000000000018 /* TVBox */ = {
 			isa = PBXGroup;
 			children = (
@@ -596,9 +579,6 @@
 				300000000000000000000010 /* Assets.xcassets in Resources */,
 				300000000000000000000011 /* sample-public-domain.js in Resources */,
 				300000000000000000000012 /* sample-manifest.json in Resources */,
-				300000000000000000000013 /* page1.png in Resources */,
-				300000000000000000000014 /* page2.png in Resources */,
-				300000000000000000000015 /* page3.png in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
