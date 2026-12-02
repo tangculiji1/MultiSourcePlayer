@@ -6,9 +6,11 @@ import SwiftUI
 
 // MARK: - Video browser (wall + detail)
 //
-// Two sources in one page: the built-in public-domain library (always
-// available) in a wide rail on top, then videos from installed plugins
-// as an adaptive poster wall. Genre chips and the sort menu apply to both.
+// One page for plugin and TVBox video: a wide rail of TVBox latest
+// titles on top, then videos from installed plugins as an adaptive
+// poster wall. The app bundles no video any more, so an empty wall
+// guides the user to add a plugin or a source instead of showing
+// demo content.
 
 struct VideoBrowserView: View {
     @EnvironmentObject private var pluginManager: PluginManager
@@ -19,33 +21,11 @@ struct VideoBrowserView: View {
     @State private var selected: MediaItem?
     @State private var categories: [SourceCategory] = []
     @State private var selectedCategory = "all"
-    @State private var selectedGenre = "全部"
     @State private var sortOrder: HomeSortOrder = .newest
     @State private var tvBoxItems: [MediaItem] = []
 
-    private var filteredLibrary: [MediaItem] {
-        sortItems(filterByGenre(PublicDomainLibrary.videos))
-    }
-
     private var filteredPluginItems: [MediaItem] {
-        sortItems(filterByGenre(listing.items))
-    }
-
-    private func filterByGenre(_ items: [MediaItem]) -> [MediaItem] {
-        guard selectedGenre != "全部" else { return items }
-        let aliases: [String: [String]] = [
-            "动画": ["animation"],
-            "科幻": ["sci-fi", "science fiction"],
-            "恐怖": ["horror"],
-            "喜剧": ["comedy"],
-            "经典": ["classic"],
-        ]
-        return items.filter { item in
-            item.tags.contains(selectedGenre)
-                || (aliases[selectedGenre] ?? []).contains { alias in
-                    item.tags.contains { $0.lowercased().contains(alias) }
-                }
-        }
+        sortItems(listing.items)
     }
 
     private func sortItems(_ items: [MediaItem]) -> [MediaItem] {
@@ -54,11 +34,6 @@ struct VideoBrowserView: View {
             return items.sorted { ($0.updatedAt ?? .distantPast) > ($1.updatedAt ?? .distantPast) }
         case .title:
             return items.sorted { $0.title < $1.title }
-        case .longest:
-            return items.sorted {
-                (PublicDomainLibrary.duration(for: $0.id) ?? 0)
-                    > (PublicDomainLibrary.duration(for: $1.id) ?? 0)
-            }
         }
     }
 
@@ -66,8 +41,6 @@ struct VideoBrowserView: View {
         NavigationStack {
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: DSLayout.sectionSpacing) {
-                    publicDomainRail
-
                     if !tvBoxItems.isEmpty {
                         tvBoxRail
                     }
@@ -107,34 +80,6 @@ struct VideoBrowserView: View {
         }
     }
 
-    private var publicDomainRail: some View {
-        VStack(alignment: .leading, spacing: DSLayout.headerSpacing) {
-            SectionHeaderView(title: "公有领域片库")
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: DSLayout.cardSpacing) {
-                    ForEach(filteredLibrary) { item in
-                        Button { selected = item } label: {
-                            LandscapeTileView(
-                                item: item,
-                                caption: durationText(for: item),
-                                progress: mediaStore.progressFraction(for: item.id)
-                            )
-                        }
-                        .buttonStyle(LiftButtonStyle())
-                    }
-                }
-                .padding(.horizontal, DSLayout.gutter)
-            }
-            if filteredLibrary.isEmpty {
-                Text("这个类型下没有公有领域影片。")
-                    .font(.system(size: 13))
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, DSLayout.gutter)
-            }
-            GenreChipRowView(genres: PublicDomainLibrary.genres, selected: $selectedGenre)
-        }
-    }
-
     /// Titles pulled straight from the user's TVBox cinema sites, newest first.
     private var tvBoxRail: some View {
         VStack(alignment: .leading, spacing: DSLayout.headerSpacing) {
@@ -170,7 +115,7 @@ struct VideoBrowserView: View {
                 EmptyStateView(
                     icon: "square.grid.2x2",
                     title: "还没有视频",
-                    message: "安装一个提供视频的插件后，这里会出现内容。公有领域片库的影片在上方。"
+                    message: "安装一个提供视频的插件或添加视频源后，这里会出现内容。本应用不带任何演示视频。"
                 )
             } else {
                 LazyVGrid(columns: DSLayout.posterColumns, spacing: DSLayout.gridRowSpacing) {
@@ -227,13 +172,6 @@ struct VideoBrowserView: View {
         .buttonStyle(LiftButtonStyle(scale: 0.94))
     }
 
-    private func durationText(for item: MediaItem) -> String {
-        if let duration = PublicDomainLibrary.duration(for: item.id) {
-            return "\(Int(duration / 60)) 分钟"
-        }
-        return item.kind.displayName
-    }
-
     private func load() async {
         listing.bind(to: pluginManager)
         await listing.load(kind: .video)
@@ -273,6 +211,9 @@ struct VideoDetailView: View {
     @State private var errorMessage: String?
     @State private var showingSourcePicker = false
     @State private var pickedSource: MediaItem?
+    /// Episode id whose play URL is being resolved right now, so the
+    /// cell can show a spinner instead of silently doing nothing.
+    @State private var resolvingEpisodeId: String?
 
     private var ratingBinding: Binding<Int> {
         Binding(
@@ -446,11 +387,13 @@ struct VideoDetailView: View {
                 mediaStore.isFavorite(item) ? "heart.fill" : "heart",
                 active: mediaStore.isFavorite(item)
             ) { mediaStore.toggleFavorite(item) }
+            .sensoryFeedback(.selection, trigger: mediaStore.isFavorite(item))
 
             iconAction(
                 mediaStore.isInWatchlist(item) ? "bookmark.fill" : "bookmark",
                 active: mediaStore.isInWatchlist(item)
             ) { mediaStore.toggleWatchlist(item) }
+            .sensoryFeedback(.selection, trigger: mediaStore.isInWatchlist(item))
 
             iconAction("arrow.triangle.swap", active: false) {
                 showingSourcePicker = true
@@ -561,6 +504,10 @@ struct VideoDetailView: View {
             }
             .buttonStyle(.plain)
 
+            if resolvingEpisodeId == episode.id {
+                ProgressView().controlSize(.mini)
+                    .padding(.trailing, 10)
+            }
             downloadButton(for: episode)
                 .padding(.trailing, 10)
         }
@@ -645,6 +592,32 @@ struct VideoDetailView: View {
     }
 
     private func play(_ episode: Episode) {
+        // Most episodes already carry a URL (prefetched above); when one
+        // does not, resolve it first instead of opening a player that
+        // has nothing to play.
+        if episode.playURL != nil {
+            present(episode)
+            return
+        }
+        guard resolvingEpisodeId == nil,
+              let plugin = pluginManager.enabledPlugins.first(where: { $0.id == item.pluginId }) else { return }
+        resolvingEpisodeId = episode.id
+        Task {
+            defer { resolvingEpisodeId = nil }
+            guard let url = try? await pluginManager.playURL(episodeId: episode.id, on: plugin) else {
+                errorMessage = "取不到这一集的播放地址，请换个源试试。"
+                return
+            }
+            var resolved = episode
+            resolved.playURL = url
+            if let slot = episodes.firstIndex(where: { $0.id == episode.id }) {
+                episodes[slot].playURL = url
+            }
+            present(resolved)
+        }
+    }
+
+    private func present(_ episode: Episode) {
         playingOfflineURL = nil
         playing = episode
         mediaStore.recordView(item)
@@ -664,12 +637,6 @@ struct VideoDetailView: View {
     }
 
     private func loadEpisodes() async {
-        // Built-in public-domain items have no plugin: episodes come
-        // straight from the library.
-        if item.pluginId == PublicDomainLibrary.pluginId {
-            episodes = PublicDomainLibrary.episodes(for: item.id)
-            return
-        }
         // TVBox items are addressed as `tvbox:<configId>`; the site id
         // is the MediaItem id, so detail is one MacCMS call.
         if item.pluginId.hasPrefix("tvbox:") {
@@ -691,8 +658,22 @@ struct VideoDetailView: View {
         }
         do {
             episodes = try await pluginManager.episodes(id: item.id, on: plugin)
+            // Warm up the first episode's stream address while the user
+            // is still reading, so tapping Play starts at once instead
+            // of waiting on a plugin call.
+            await prefetchFirstPlayURL(plugin: plugin)
         } catch {
             errorMessage = error.localizedDescription
+        }
+    }
+
+    /// Resolve the first episode's play URL in the background when the
+    /// plugin only hands it out on `play` (i短剧 plugins do this).
+    private func prefetchFirstPlayURL(plugin: InstalledPlugin) async {
+        guard let first = episodes.first, first.playURL == nil else { return }
+        guard let url = try? await pluginManager.playURL(episodeId: first.id, on: plugin) else { return }
+        if let slot = episodes.firstIndex(where: { $0.id == first.id }) {
+            episodes[slot].playURL = url
         }
     }
 }

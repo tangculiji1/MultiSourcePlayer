@@ -12,7 +12,7 @@ import Foundation
 
 /// The three content families the app aggregates. The app is a generic
 /// framework: it ships with no real content sources. Only the bundled
-/// sample plugin returns public-domain demo items.
+/// sample plugin returns placeholder manga pages only — no video.
 enum ContentKind: String, Codable, CaseIterable, Identifiable {
     case shortDrama = "short_drama"
     case video = "video"
@@ -262,7 +262,7 @@ struct SearchResult: Codable, Hashable, Identifiable {
 ///
 /// Plugins must respect copyright and the terms of every site they touch.
 /// The app ships with no real content sources — only the bundled sample
-/// plugin, which returns public-domain demo items.
+/// plugin, which returns placeholder manga pages (no video).
 struct PluginManifest: Codable, Hashable, Identifiable {
     var id: String
     var name: String

@@ -197,6 +197,44 @@ struct SectionHeaderView: View {
 
 /// Poster artwork: the cover when available, otherwise a deterministic
 /// gradient with the title, so items without artwork still look deliberate.
+/// A poster image that reads from the decoded-image cache
+/// (`PosterImageCache` in CacheManager.swift) instead of AsyncImage,
+/// so scrolling a poster grid back and forth never re-decodes the
+/// same image. Shows `placeholder` while loading, `content(nil)` on
+/// failure so the caller can fall back to its gradient.
+struct CachedPosterImageView<Content: View, Placeholder: View>: View {
+    var url: URL
+    var content: (UIImage?) -> Content
+    var placeholder: () -> Placeholder
+
+    @State private var image: UIImage?
+    @State private var loaded = false
+
+    var body: some View {
+        Group {
+            if loaded {
+                content(image)
+            } else {
+                placeholder()
+            }
+        }
+        .task(id: url) {
+            // Cache hit: show it at once, no placeholder flash.
+            // Cache miss: clear the old image first so a reused cell
+            // never shows the previous poster's art while loading.
+            if let cached = PosterImageCache.image(for: url) {
+                image = cached.image
+                loaded = true
+            } else {
+                loaded = false
+                image = nil
+                image = await PosterImageLoader.image(for: url)
+                loaded = true
+            }
+        }
+    }
+}
+
 struct PosterArtworkView: View {
     var item: MediaItem
     var width: CGFloat
@@ -205,19 +243,16 @@ struct PosterArtworkView: View {
     var body: some View {
         Group {
             if let url = item.coverURL {
-                AsyncImage(url: url) { phase in
-                    switch phase {
-                    case .success(let image):
-                        image.resizable().scaledToFill()
-                    case .failure:
+                CachedPosterImageView(url: url) { image in
+                    if let image {
+                        Image(uiImage: image).resizable().scaledToFill()
+                    } else {
                         gradientFallback
-                    case .empty:
-                        ZStack {
-                            Palette.raised
-                            ProgressView()
-                        }
-                    @unknown default:
-                        gradientFallback
+                    }
+                } placeholder: {
+                    ZStack {
+                        Palette.raised
+                        ProgressView()
                     }
                 }
             } else {
@@ -586,52 +621,6 @@ struct ContinueWatchingCardView: View {
         }
         .frame(width: 168, alignment: .leading)
         .contentShape(Rectangle())
-    }
-}
-
-// MARK: - Chips
-
-/// Genre / category chips. The selected chip is a light plate with dark
-/// text (or the inverse), never a coloured fill — 映匣's neutral selection.
-struct GenreChipRowView: View {
-    var genres: [String]
-    @Binding var selected: String
-    var onSelect: ((String) -> Void)? = nil
-
-    var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                ForEach(genres, id: \.self) { genre in
-                    chip(genre)
-                }
-            }
-            .padding(.horizontal, DSLayout.gutter)
-            .padding(.vertical, 2)
-        }
-    }
-
-    private func chip(_ genre: String) -> some View {
-        let isOn = selected == genre
-        return Button {
-            selected = genre
-            onSelect?(genre)
-        } label: {
-            Text(genre)
-                .font(.system(size: 13, weight: isOn ? .semibold : .regular))
-                .foregroundStyle(isOn ? Palette.onAccent : .primary)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 8)
-                .background {
-                    if isOn {
-                        Capsule().fill(Palette.accent)
-                    } else {
-                        Capsule()
-                            .fill(.ultraThinMaterial)
-                            .overlay(Capsule().strokeBorder(Palette.hairline, lineWidth: 0.6))
-                    }
-                }
-        }
-        .buttonStyle(LiftButtonStyle(scale: 0.94))
     }
 }
 

@@ -200,7 +200,7 @@ struct SettingsView: View {
             divider
             actionRow("开源许可证（GPL-3.0）", tint: Palette.amber) { showingLicense = true }
             divider
-            note("MultiSourcePlayer 是一个通用的免费开源聚合播放器框架。本应用不自带任何真实内容源，只内置一个公有领域示例插件。插件必须尊重版权和各网站的使用条款。")
+            note("MultiSourcePlayer 是一个通用的免费开源聚合播放器框架。本应用不自带任何视频，只内置一个提供占位漫画的示例插件。插件必须尊重版权和各网站的使用条款。")
         }
     }
 

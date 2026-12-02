@@ -63,7 +63,11 @@ final class KSPlayerEngine: NSObject, ObservableObject {
         let options = KSOptions()
         options.isAccurateSeek = true
         options.isSeekedAutoPlay = true
-        options.preferredForwardBufferDuration = 5
+        // 3 seconds of forward buffer before the first frame: short
+        // enough that playback starts quickly, long enough to absorb
+        // jitter on home Wi-Fi. `maxBufferDuration` below still lets
+        // the buffer grow to 45 s once playback is under way.
+        options.preferredForwardBufferDuration = 3
         options.maxBufferDuration = 45
         options.registerRemoteControll = false
         options.startPlayTime = max(0, startAt)

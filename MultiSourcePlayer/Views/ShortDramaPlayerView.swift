@@ -12,8 +12,9 @@ import SwiftUI
 // MARK: - Short drama feed (vertical swipe)
 
 /// Full-screen vertical feed: one episode per page, swipe up/down to
-/// move. Only the visible page plays; the neighbours are preloaded by
-/// AVPlayer's own buffering. Double-tap to like, tap the title for the
+/// move. Only the visible page plays; the next page's KSPlayer engine
+/// is prebuilt while the current one plays, so swiping up never waits
+/// on decoder start-up. Double-tap to like, tap the title for the
 /// episode list.
 struct ShortDramaFeedView: View {
     @EnvironmentObject private var pluginManager: PluginManager
@@ -25,8 +26,16 @@ struct ShortDramaFeedView: View {
     @State private var liked: Set<String> = []
     @State private var followed: Set<String> = []
     @State private var showingEpisodes = false
+    @State private var showingPlugins = false
     @State private var selectedMedia: MediaItem?
     @State private var isLoading = false
+
+    /// Standby engine for the next episode, built while the current
+    /// page plays. At most one is kept alive; it is handed to the page
+    /// when the user swipes to it, or shut down when it goes stale.
+    @State private var preloadedEngine: KSPlayerEngine?
+    @State private var preloadedEpisodeId: String?
+    @State private var preloadTask: Task<Void, Never>?
 
     /// Only the current page plus a small window is materialised. A long
     /// drama can carry 100+ episodes and a `TabView` that holds every
@@ -53,6 +62,13 @@ struct ShortDramaFeedView: View {
                         ForEach(windowRange, id: \.self) { index in
                             ShortDramaPage(
                                 episode: episodes[index],
+                                prebuiltEngine: preloadedEpisodeId == episodes[index].id ? preloadedEngine : nil,
+                                onPrebuiltEngineTaken: { [index] in
+                                    if preloadedEpisodeId == episodes[index].id {
+                                        preloadedEngine = nil
+                                        preloadedEpisodeId = nil
+                                    }
+                                },
                                 isActive: index == currentIndex,
                                 isLiked: liked.contains(episodes[index].id),
                                 isFollowed: followed.contains(episodes[index].mediaId),
@@ -77,6 +93,7 @@ struct ShortDramaFeedView: View {
             .navigationBarTitleDisplayMode(.inline)
             .onChange(of: currentIndex) { _, newValue in
                 resolveStreams(around: newValue)
+                schedulePreload(after: newValue)
             }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -88,6 +105,7 @@ struct ShortDramaFeedView: View {
             .sheet(isPresented: $showingEpisodes) {
                 EpisodeListSheet(episodes: episodes, currentIndex: $currentIndex)
             }
+            .sheet(isPresented: $showingPlugins) { PluginManagerView() }
             .task { await load() }
         }
     }
@@ -104,10 +122,17 @@ struct ShortDramaFeedView: View {
                 Text(listing.lastError ?? "还没有短剧")
                     .font(.headline)
                     .multilineTextAlignment(.center)
-                Text("安装一个提供短剧的插件后，这里会出现内容。\n自带的示例插件只包含公有领域演示视频。")
+                Text("安装一个提供短剧的插件后，这里会出现内容。\n本应用不带任何演示视频。")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
+                Button("添加插件") { showingPlugins = true }
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Palette.onAccent)
+                    .padding(.horizontal, 18)
+                    .padding(.vertical, 10)
+                    .background(Palette.accent, in: Capsule())
+                    .padding(.top, 6)
             }
         }
         .padding()
@@ -147,6 +172,35 @@ struct ShortDramaFeedView: View {
         episodes = loaded
         currentIndex = 0
         resolveStreams(around: 0)
+        schedulePreload(after: 0)
+    }
+
+    /// Build the next episode's engine in the background once the
+    /// current page has settled (400 ms), so the swipe lands on a
+    /// player that is already open. A stale standby engine — e.g. the
+    /// user swiped past it — is shut down instead of kept alive.
+    @MainActor
+    private func schedulePreload(after index: Int) {
+        preloadTask?.cancel()
+        preloadTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 400_000_000)
+            guard !Task.isCancelled, currentIndex == index else { return }
+            preloadNext(after: index)
+        }
+    }
+
+    @MainActor
+    private func preloadNext(after index: Int) {
+        let next = index + 1
+        guard episodes.indices.contains(next) else { return }
+        let episode = episodes[next]
+        if preloadedEpisodeId == episode.id { return }
+        if let old = preloadedEngine { old.shutdown() }
+        preloadedEngine = nil
+        preloadedEpisodeId = nil
+        guard let url = episode.playURL else { return }
+        preloadedEngine = KSPlayerEngine(url: url, autoPlay: false)
+        preloadedEpisodeId = episode.id
     }
 
     /// Resolve streams for the visible page and the next few, so swiping
@@ -176,6 +230,10 @@ struct ShortDramaFeedView: View {
 
 struct ShortDramaPage: View {
     var episode: Episode
+    /// Engine the feed prebuilt for this episode, if it is still
+    /// waiting to be adopted. Nil once taken or superseded.
+    var prebuiltEngine: KSPlayerEngine?
+    var onPrebuiltEngineTaken: () -> Void = {}
     var isActive: Bool
     var isLiked: Bool
     var isFollowed: Bool
@@ -209,6 +267,7 @@ struct ShortDramaPage: View {
                         actionIcon(systemName: isLiked ? "heart.fill" : "heart",
                                    tint: isLiked ? .red : .white)
                     }
+                    .sensoryFeedback(.selection, trigger: isLiked)
                     Button(action: onFollow) {
                         actionIcon(systemName: isFollowed ? "person.fill.checkmark" : "plus.circle",
                                    tint: .white)
@@ -253,8 +312,14 @@ struct ShortDramaPage: View {
         )
         .onTapGesture { showUI.toggle() }
         .onAppear {
-            guard engine == nil, let url = episode.playURL else { return }
-            attachEngine(url)
+            guard engine == nil else { return }
+            if let prebuilt = prebuiltEngine {
+                onPrebuiltEngineTaken()
+                adoptEngine(prebuilt)
+                if isActive { prebuilt.play() }
+            } else if let url = episode.playURL {
+                attachEngine(url)
+            }
         }
         // End of an episode: advance when auto-play-next is on, otherwise
         // replay while the page stays visible.
@@ -266,8 +331,14 @@ struct ShortDramaPage: View {
         // Plugins that resolve streams on `play` (i短剧) fill the URL in after
         // the page is on screen; attach the engine then.
         .onChange(of: episode.playURL) { _, newValue in
-            guard let url = newValue, engine == nil else { return }
-            attachEngine(url)
+            guard engine == nil else { return }
+            if let prebuilt = prebuiltEngine {
+                onPrebuiltEngineTaken()
+                adoptEngine(prebuilt)
+                if isActive { prebuilt.play() }
+            } else if let url = newValue {
+                attachEngine(url)
+            }
         }
         .onChange(of: isActive) { _, active in
             if active { engine?.play() } else { engine?.pause() }
@@ -275,7 +346,12 @@ struct ShortDramaPage: View {
     }
 
     private func attachEngine(_ url: URL) {
-        let engine = KSPlayerEngine(url: url, autoPlay: isActive)
+        adoptEngine(KSPlayerEngine(url: url, autoPlay: isActive))
+    }
+
+    /// Take ownership of an engine — either one just built here, or
+    /// the standby engine the feed prebuilt for this episode.
+    private func adoptEngine(_ engine: KSPlayerEngine) {
         engine.endHandler = { [weak engine] in
             guard let engine else { return }
             if self.settings.preferences.autoPlayNext, let onAdvance = self.onAdvance {

@@ -11,6 +11,12 @@ import UniformTypeIdentifiers
 // share text), pull a subscription link, or pick a .json/.txt file.
 // Each `sites` entry of type 0/1 becomes one MacCMS source, so a single
 // shared config usually lands 20+ sites at once.
+//
+// "从剪贴板粘贴" is the front door: it reads the clipboard once (only
+// on tap — never on appear) and `SmartPaste` routes the content — a
+// TVBox config or a subscription link imports here, anything else gets
+// a pointer to the right page instead of a cryptic error. Links and
+// files both accept batches (one URL per line / multiple files).
 
 struct SourcesView: View {
     @EnvironmentObject private var pluginManager: PluginManager
@@ -37,7 +43,7 @@ struct SourcesView: View {
                 toolsSection
                 if let message {
                     Section {
-                        Text(message)
+                        Label(message, systemImage: messageIsError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
                             .font(.subheadline)
                             .foregroundStyle(messageIsError ? Palette.rose : .primary)
                     }
@@ -45,6 +51,7 @@ struct SourcesView: View {
             }
             .scrollContentBackground(.hidden)
             .background { ScreenBackdrop() }
+            .sensoryFeedback(messageIsError ? .error : .success, trigger: message)
             .navigationTitle("来源管理")
             .task {
                 sourceManager.refresh(pluginManager: pluginManager, tvBoxManager: tvBoxManager)
@@ -54,9 +61,9 @@ struct SourcesView: View {
             .fileImporter(
                 isPresented: $showingImporter,
                 allowedContentTypes: [.json, .plainText, .text],
-                allowsMultipleSelection: false
+                allowsMultipleSelection: true
             ) { result in
-                handleFile(result)
+                handleFiles(result)
             }
         }
     }
@@ -66,21 +73,26 @@ struct SourcesView: View {
     private var importSection: some View {
         Section {
             Button {
+                Task { await smartPaste() }
+            } label: {
+                Label("从剪贴板粘贴（自动识别）", systemImage: "doc.on.clipboard")
+            }
+            Button {
                 pasteText = ""
                 showingPaste = true
             } label: {
-                Label("粘贴 TVBox 配置 / 分享文本", systemImage: "doc.on.clipboard")
+                Label("粘贴 TVBox 配置 / 分享文本", systemImage: "doc.on.clipboard.fill")
             }
             Button {
                 linkText = ""
                 showingLink = true
             } label: {
-                Label("从订阅链接导入", systemImage: "link")
+                Label("从订阅链接导入（可批量）", systemImage: "link")
             }
             Button {
                 showingImporter = true
             } label: {
-                Label("从文件导入（.json / .txt）", systemImage: "folder")
+                Label("从文件导入（.json / .txt，可多选）", systemImage: "folder")
             }
             if isWorking {
                 HStack(spacing: 8) {
@@ -91,7 +103,7 @@ struct SourcesView: View {
         } header: {
             Text("导入源")
         } footer: {
-            Text("支持整份 TVBox 配置（sites 数组）、只含 url 的简表、base64 分享文本，或单个 MacCMS 接口地址。只取 type 为 0 / 1 的影视站点，重复的接口会自动跳过。")
+            Text("支持整份 TVBox 配置（sites 数组）、只含 url 的简表、base64 分享文本，或单个 MacCMS 接口地址。只取 type 为 0 / 1 的影视站点，重复的接口会自动跳过。链接支持一次粘贴多行，每行一个地址。")
         }
     }
 
@@ -126,11 +138,16 @@ struct SourcesView: View {
                     Button("取消") { showingPaste = false }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("导入") {
-                        showingPaste = false
-                        importText(pasteText)
+                    HStack(spacing: 16) {
+                        Button("粘贴") {
+                            if let text = SmartPaste.clipboardText() { pasteText = text }
+                        }
+                        Button("导入") {
+                            showingPaste = false
+                            importText(pasteText)
+                        }
+                        .disabled(pasteText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     }
-                    .disabled(pasteText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
             }
         }
@@ -138,16 +155,31 @@ struct SourcesView: View {
 
     private var linkSheet: some View {
         NavigationStack {
-            Form {
-                Section {
-                    TextField("https://…/config.json", text: $linkText)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .keyboardType(.URL)
-                } footer: {
-                    Text("应用会直接请求这个地址并解析返回的配置；base64 内容同样支持。")
-                }
+            VStack(alignment: .leading, spacing: 12) {
+                Text("每行一个订阅链接或 MacCMS 接口地址，会依次导入。")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 16)
+                TextEditor(text: $linkText)
+                    .font(.system(size: 13, design: .monospaced))
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .keyboardType(.URL)
+                    .padding(.horizontal, 12)
+                    .frame(maxHeight: .infinity)
+                    .scrollContentBackground(.hidden)
+                    .background {
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .fill(.ultraThinMaterial)
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    .strokeBorder(Palette.hairline, lineWidth: 0.6)
+                            )
+                    }
+                    .padding(.horizontal, 16)
             }
+            .padding(.vertical, 12)
+            .background { ScreenBackdrop() }
             .navigationTitle("从链接导入")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -158,7 +190,7 @@ struct SourcesView: View {
                     Button("导入") {
                         let text = linkText
                         showingLink = false
-                        importLink(text)
+                        importLinks(text)
                     }
                     .disabled(linkText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
@@ -171,9 +203,20 @@ struct SourcesView: View {
     private var tvBoxSection: some View {
         Section {
             if tvBoxManager.configs.isEmpty {
-                Text("还没有 TVBox 源。用上面的三种方式之一导入一份配置。")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 10) {
+                    Label("还没有视频源", systemImage: "tray")
+                        .font(.headline)
+                    Text("复制一份 TVBox 配置或订阅链接，点下面的按钮，应用会自动识别并导入；也可以粘贴配置文本或从文件导入。")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                    Button("从剪贴板粘贴") { Task { await smartPaste() } }
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(Palette.onAccent)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 9)
+                        .background(Palette.accent, in: Capsule())
+                }
+                .padding(.vertical, 4)
             }
             ForEach(tvBoxManager.configs) { config in
                 HStack(alignment: .top, spacing: 10) {
@@ -222,7 +265,7 @@ struct SourcesView: View {
     private var pluginSection: some View {
         Section {
             if pluginSources.isEmpty {
-                Text("没有已安装的插件。")
+                Text("没有已安装的插件。去「我的 → 插件管理」安装插件后，插件源会出现在这里。")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
@@ -280,6 +323,38 @@ struct SourcesView: View {
         }
     }
 
+    // MARK: - Smart paste
+
+    /// Read the clipboard once (only ever called from a tap) and route
+    /// its content: a TVBox config or link imports here, anything else
+    /// gets a pointer to the right page.
+    @MainActor
+    private func smartPaste() async {
+        guard let text = SmartPaste.clipboardText(), !text.isEmpty else {
+            message = "剪贴板是空的。先复制一份 TVBox 配置或订阅链接。"
+            messageIsError = true
+            return
+        }
+        switch SmartPaste.detect(text) {
+        case .tvBoxConfig:
+            importText(text)
+        case .jsonURL(let url), .httpURL(let url):
+            importLink(url.absoluteString)
+        case .pluginJSURL:
+            message = "这是插件链接，请到「我的 → 插件管理」里安装。"
+            messageIsError = false
+        case .iduanjuSubscriptionURL, .subscriptionJSON:
+            message = "这是插件订阅，请到「我的 → 插件管理」里导入。"
+            messageIsError = false
+        case .m3uURL, .m3uText:
+            message = "这是 M3U 直播列表，请到「我的 → 插件管理」里导入。"
+            messageIsError = false
+        case .unknown:
+            message = "剪贴板里没有可识别的 TVBox 配置或订阅链接。"
+            messageIsError = true
+        }
+    }
+
     // MARK: - Actions
 
     private func latencyText(_ ms: Double?) -> String {
@@ -323,22 +398,75 @@ struct SourcesView: View {
         }
     }
 
-    private func handleFile(_ result: Result<[URL], Error>) {
+    /// Batch link import: one URL per line, imported in order, with a
+    /// single summary at the end instead of one message per link.
+    private func importLinks(_ raw: String) {
+        let lines = raw
+            .split(whereSeparator: \.isNewline)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+        guard !lines.isEmpty else { return }
+        isWorking = true
+        Task { @MainActor in
+            var addedTotal = 0
+            var failures: [String] = []
+            for line in lines {
+                guard let url = TVBoxConfigParser.normalizedURL(line),
+                      TVBoxConfigParser.isHTTP(url) else {
+                    failures.append("\(line)：不是有效的 http(s) 地址")
+                    continue
+                }
+                do {
+                    addedTotal += try await tvBoxManager.importSites(from: url)
+                } catch {
+                    failures.append("\(url.host ?? line)：\(error.localizedDescription)")
+                }
+            }
+            sourceManager.refresh(pluginManager: pluginManager, tvBoxManager: tvBoxManager)
+            var summary = addedTotal > 0 ? "已导入 \(addedTotal) 个源。" : "没有新增源（都已存在）。"
+            if !failures.isEmpty {
+                summary += "\n失败 \(failures.count) 个：" + failures.prefix(4).joined(separator: "\n")
+            }
+            message = summary
+            messageIsError = addedTotal == 0 && !failures.isEmpty
+            isWorking = false
+        }
+    }
+
+    /// Batch file import: every picked file is read as config text and
+    /// imported, with one summary at the end.
+    private func handleFiles(_ result: Result<[URL], Error>) {
         switch result {
         case .failure(let error):
             message = "读取文件失败：\(error.localizedDescription)"
             messageIsError = true
         case .success(let urls):
-            guard let url = urls.first else { return }
-            let scoped = url.startAccessingSecurityScopedResource()
-            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-            guard let data = try? Data(contentsOf: url),
-                  let text = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1) else {
-                message = "文件不是 UTF-8 文本。"
-                messageIsError = true
-                return
+            guard !urls.isEmpty else { return }
+            isWorking = true
+            var addedTotal = 0
+            var failures: [String] = []
+            for url in urls {
+                let scoped = url.startAccessingSecurityScopedResource()
+                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                guard let data = try? Data(contentsOf: url),
+                      let text = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1) else {
+                    failures.append("\(url.lastPathComponent)：文件不是文本")
+                    continue
+                }
+                do {
+                    addedTotal += try tvBoxManager.importSites(text: text)
+                } catch {
+                    failures.append("\(url.lastPathComponent)：\(error.localizedDescription)")
+                }
             }
-            importText(text)
+            sourceManager.refresh(pluginManager: pluginManager, tvBoxManager: tvBoxManager)
+            var summary = addedTotal > 0 ? "已导入 \(addedTotal) 个源。" : "没有新增源（都已存在）。"
+            if !failures.isEmpty {
+                summary += "\n失败 \(failures.count) 个：" + failures.prefix(4).joined(separator: "\n")
+            }
+            message = summary
+            messageIsError = addedTotal == 0 && !failures.isEmpty
+            isWorking = false
         }
     }
 }

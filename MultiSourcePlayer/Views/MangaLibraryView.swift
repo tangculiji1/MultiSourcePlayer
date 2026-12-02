@@ -35,7 +35,7 @@ struct MangaLibraryView: View {
                         InfoCardView(
                             icon: "info.circle",
                             title: "关于演示漫画",
-                            message: "示例插件的占位漫画只有 3 页本地演示图（DemoManga），用来试读器。真实漫画请通过插件添加；本应用不捆绑任何漫画源。"
+                            message: "示例插件的占位漫画只有 2 章在线占位图（picsum.photos），用来试读器。真实漫画请通过插件添加；本应用不捆绑任何漫画源。"
                         )
                         LazyVGrid(columns: columns, spacing: DSLayout.gridRowSpacing) {
                             ForEach(listing.items) { item in

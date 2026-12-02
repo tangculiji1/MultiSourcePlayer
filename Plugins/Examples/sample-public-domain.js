@@ -1,58 +1,23 @@
 /**
- * Sample plugin — public-domain demo content ONLY.
+ * Sample plugin — placeholder manga ONLY.
  * SPDX-License-Identifier: GPL-3.0-only
  *
- * This is the only plugin bundled with MultiSourcePlayer. It returns
- * public-domain sample videos from the Blender Foundation open movies
- * (Big Buck Bunny, Sintel, Tears of Steel), hosted on Google's public
- * sample bucket, and placeholder manga pages (picsum.photos, a free
- * placeholder image service). It contacts no third-party content site,
+ * This is the only plugin bundled with MultiSourcePlayer, and it ships
+ * NO video content at all. It returns one placeholder manga (picsum.photos,
+ * a free placeholder image service) so the manga reader UI can be tried
+ * without any real content. It contacts no third-party content site,
  * scrapes nothing, and contains no copyrighted material.
+ *
+ * Previously this file also returned Blender Foundation open movies
+ * (Big Buck Bunny, Sintel, Tears of Steel) as demo videos; those were
+ * removed on 2026-12-02 because the app no longer bundles any demo
+ * video. Real video comes only from plugins and sources the user adds.
  *
  * Use it as a template for your own plugin: copy this file, change the
  * manifest id/name, and implement the same functions against a source
  * you have the right to use. Plugins must respect copyright and each
  * site's terms of use.
  */
-
-const VIDEOS = [
-  {
-    id: "big-buck-bunny",
-    kind: "video",
-    title: "Big Buck Bunny",
-    author: "Blender Foundation",
-    coverUrl: "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/images/BigBuckBunny.jpg",
-    description: "Big Buck Bunny is a short computer-animated comedy film by the Blender Institute, released under a Creative Commons license.",
-    tags: ["animation", "open movie", "public sample"],
-    episodeCount: 1,
-  },
-  {
-    id: "sintel",
-    kind: "video",
-    title: "Sintel",
-    author: "Blender Foundation",
-    coverUrl: "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/images/Sintel.jpg",
-    description: "Sintel is an open fantasy film by the Blender Institute, released under a Creative Commons license.",
-    tags: ["animation", "open movie", "public sample"],
-    episodeCount: 1,
-  },
-  {
-    id: "tears-of-steel",
-    kind: "video",
-    title: "Tears of Steel",
-    author: "Blender Foundation",
-    coverUrl: "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/images/TearsOfSteel.jpg",
-    description: "Tears of Steel is an open science-fiction film by the Blender Institute, released under a Creative Commons license.",
-    tags: ["animation", "open movie", "public sample"],
-    episodeCount: 1,
-  },
-];
-
-const PLAY_URLS = {
-  "big-buck-bunny-0": "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4",
-  "sintel-0": "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/Sintel.mp4",
-  "tears-of-steel-0": "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/TearsOfSteel.mp4",
-};
 
 const MANGA = [
   {
@@ -68,27 +33,11 @@ const MANGA = [
 ];
 
 function allItems() {
-  // The short-drama feed reuses the same open movies as vertical demo
-  // episodes, so the feed is never empty on a fresh install.
-  const shorts = VIDEOS.map((v) => ({
-    id: v.id + "-short",
-    kind: "short_drama",
-    title: v.title + " (short demo)",
-    author: v.author,
-    coverUrl: v.coverUrl,
-    description: v.description,
-    tags: v.tags,
-    episodeCount: 1,
-  }));
-  return [...shorts, ...VIDEOS, ...MANGA];
+  return [...MANGA];
 }
 
 async function categories() {
-  return [
-    { id: "all", name: "全部", kind: "video" },
-    { id: "animation", name: "动画", kind: "video" },
-    { id: "demo", name: "演示", kind: "manga" },
-  ];
+  return [{ id: "demo", name: "演示", kind: "manga" }];
 }
 
 async function search(query) {
@@ -102,11 +51,9 @@ async function search(query) {
 }
 
 async function list(category, page) {
-  const items = allItems();
-  if (category === "animation") return items.filter((i) => i.kind === "video");
-  if (category === "demo") return items.filter((i) => i.kind === "manga");
+  void category;
   void page;
-  return items;
+  return allItems();
 }
 
 async function detail(id) {
@@ -116,19 +63,9 @@ async function detail(id) {
 }
 
 async function episodes(id) {
-  const base = id.replace(/-short$/, "");
-  const video = VIDEOS.find((v) => v.id === base);
-  if (!video) return [];
-  return [
-    {
-      id: base + "-0",
-      mediaId: id,
-      index: 0,
-      title: video.title,
-      duration: 596,
-      thumbnailUrl: video.coverUrl,
-    },
-  ];
+  // This plugin has no video content, so it has no episodes.
+  void id;
+  return [];
 }
 
 async function chapters(id) {
@@ -140,9 +77,8 @@ async function chapters(id) {
 }
 
 async function playUrl(episodeId) {
-  const url = PLAY_URLS[episodeId];
-  if (!url) throw new Error("Unknown episode: " + episodeId);
-  return { url };
+  // No video content in this plugin.
+  throw new Error("Unknown episode: " + episodeId);
 }
 
 async function pages(chapterId) {

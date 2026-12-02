@@ -168,6 +168,28 @@ final class MediaStore: ObservableObject {
         progress = snapshot.progress
         watchlist = snapshot.watchlist
         ratings = snapshot.ratings
+        // The built-in public-domain library was removed on 2026-12-02:
+        // drop any saved references to its videos so "继续观看" and
+        // favorites never point at titles that no longer exist.
+        purgeRemovedBuiltinEntries()
+    }
+
+    /// Remove entries whose plugin is the old built-in library
+    /// (`builtin.public-domain`). The bookshelf was never stored here,
+    /// so nothing about the novels is touched.
+    private func purgeRemovedBuiltinEntries() {
+        let before = favorites.count + history.count + watchlist.count + progress.count
+        favorites.removeAll { $0.pluginId == "builtin.public-domain" }
+        history.removeAll { $0.pluginId == "builtin.public-domain" }
+        watchlist.removeAll { $0.pluginId == "builtin.public-domain" }
+        progress = progress.filter { key, _ in
+            // Progress keys are media ids; the builtin videos used
+            // their library ids, which no longer resolve anywhere.
+            !key.hasPrefix("pd-")
+        }
+        ratings = ratings.filter { key, _ in !key.hasPrefix("pd-") }
+        let after = favorites.count + history.count + watchlist.count + progress.count
+        if before != after { save() }
     }
 
     private func save() {

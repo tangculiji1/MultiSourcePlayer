@@ -7,6 +7,7 @@
 // (at your option) any later version.
 
 import Foundation
+import UIKit
 
 // MARK: - Cache manager
 
@@ -19,7 +20,7 @@ import Foundation
 ///     when the total exceeds `maxDiskBytes`.
 ///
 /// Nothing here downloads video for offline playback: video is streamed
-/// through AVPlayer. Manga pages are the only media cached to disk, and
+/// through KSPlayer. Manga pages are the only media cached to disk, and
 /// only while the user is reading them.
 final class CacheManager: ObservableObject {
     static let shared = CacheManager()
@@ -126,6 +127,69 @@ final class CacheManager: ObservableObject {
             try? fileManager.removeItem(at: file.url)
             total -= file.size
         }
+    }
+}
+
+// MARK: - Decoded poster image cache
+//
+// AsyncImage re-decodes its image every time a cell scrolls back on
+// screen, which makes poster grids stutter. This cache keeps the
+// decoded UIImage (bounded to 480 px on its longest side) in memory
+// so a scrolled-back cell draws instantly. A UIImage is retained as
+// an optional so a cached "no image here" (invalid data, 404) is not
+// re-fetched each time the row reappears either.
+enum PosterImageCache {
+    private static let cache = NSCache<NSURL, CachedPosterImage>()
+
+    static func image(for url: URL) -> CachedPosterImage? {
+        cache.object(forKey: url as NSURL)
+    }
+
+    static func store(_ image: CachedPosterImage, for url: URL) {
+        cache.setObject(image, forKey: url as NSURL)
+    }
+
+    static func clear() {
+        cache.removeAllObjects()
+    }
+}
+
+/// One cached poster image: the decoded image, or nil when the URL
+/// was fetched and produced nothing usable.
+final class CachedPosterImage: NSObject {
+    let image: UIImage?
+    init(_ image: UIImage?) { self.image = image }
+}
+
+/// Downloader used by `CachedPosterImageView` in DesignSystem.swift:
+/// returns the cached image when present, otherwise fetches the bytes
+/// (URLCache-backed), decodes them off the main thread at a bounded
+/// size, stores the result and hands it back.
+@MainActor
+enum PosterImageLoader {
+    static func image(for url: URL) async -> UIImage? {
+        if let cached = PosterImageCache.image(for: url) {
+            return cached.image
+        }
+        guard let (data, _) = try? await URLSession.shared.data(from: url) else {
+            PosterImageCache.store(CachedPosterImage(nil), for: url)
+            return nil
+        }
+        let decoded = await Task.detached(priority: .userInitiated) {
+            guard let image = UIImage(data: data) else { return nil as UIImage? }
+            // Decode at a bounded size (2x the largest poster we draw)
+            // so a 4K source image never sits in memory at full size.
+            let maxSide: CGFloat = 480
+            let scale = min(1, maxSide / max(image.size.width, image.size.height, 1))
+            guard scale < 1 else { return image }
+            let size = CGSize(width: image.size.width * scale, height: image.size.height * scale)
+            UIGraphicsBeginImageContextWithOptions(size, false, 0)
+            defer { UIGraphicsEndImageContext() }
+            image.draw(in: CGRect(origin: .zero, size: size))
+            return UIGraphicsGetImageFromCurrentImageContext() ?? image
+        }.value
+        PosterImageCache.store(CachedPosterImage(decoded), for: url)
+        return decoded
     }
 }
 

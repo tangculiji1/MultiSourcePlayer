@@ -7,9 +7,9 @@
 
 ## 重要声明 / Important notice
 
-**本应用不自带任何真实内容源。** 应用内置的唯一内容是公有领域片库（`MultiSourcePlayer/Models/PublicDomainLibrary.swift`）：9 部公有领域电影（Blender 开源电影 + Internet Archive 经典老电影）和 4 部 Project Gutenberg 公有领域小说，全部链接在 2026-12-01 用 `curl -I` 验证过返回 200。另有一个内置示例插件 `Plugins/Examples/sample-public-domain.js`，只返回公有领域演示内容（Blender Foundation 开源电影和占位漫画页 picsum.photos）。不含任何盗版资源、不含任何第三方正版/盗版站点的抓取器、不含真实内容站 URL。
+**本应用不自带任何真实内容源，也不带任何视频。** 应用内置的唯一内容是公有领域小说书库（`MultiSourcePlayer/Models/PublicDomainLibrary.swift`）：4 部 Project Gutenberg 公有领域小说，全部链接在 2026-12-01 用 `curl -I` 验证过返回 200。另有一个内置示例插件 `Plugins/Examples/sample-public-domain.js`，只返回两章占位漫画页（picsum.photos），不含任何视频。演示视频已于 2026-12-02 全部移除。不含任何盗版资源、不含任何第三方正版/盗版站点的抓取器、不含真实内容站 URL。
 
-**This app ships with NO real content sources.** The only bundled content is a public-domain library (9 public-domain films and 4 Project Gutenberg novels, all links verified HTTP 200 on 2026-12-01) plus a sample plugin returning public-domain demo items only. No pirated sources, no scrapers for copyrighted sites, no real third-party source URLs are included.
+**This app ships with NO real content sources and NO bundled video.** The only bundled content is a public-domain bookshelf (4 Project Gutenberg novels, all links verified HTTP 200 on 2026-12-01) plus a sample plugin returning placeholder manga pages only. Demo videos were removed on 2026-12-02. No pirated sources, no scrapers for copyrighted sites, no real third-party source URLs are included.
 
 插件作者必须遵守版权法和各网站的使用条款：不要写抓取受版权保护的短剧、视频或漫画的插件，也不要分发这类插件。
 
@@ -19,14 +19,14 @@ Plugin authors must respect copyright and each site's terms of use. Do not write
 
 | Tab | 内容 |
 | --- | --- |
-| 首页 | 全屏编辑式 Hero（自动轮播、标题/类型/简介/播放按钮）、继续观看横滑、精选 16:9 横卡、类型筛选 + 排序的海报墙、插件精选；骨架加载、空状态 |
-| 短剧 | 竖屏上下滑动信息流（`TabView` 分页），AVPlayer 播放，点赞/关注、选集列表；双击快进/快退、长按 2 倍速、点按显隐 UI、上下滑动调亮度/音量、捏合切换适应/填充、播完自动下一集 |
-| 视频 | 公有领域片库横卡 + TVBox 最新横滑（用户导入的站点）+ 插件视频海报墙 + 分类 + 类型筛选 + 排序 + 详情（全幅剧照、海报与元信息、一键播放、剧集网格）+ AVPlayer（播放/暂停、±10 秒、进度条、断点续播、倍速、画幅、画中画、音轨/字幕切换、睡眠定时、卡顿时切换源）；详情页支持加入片单、本地评分、下载离线、分享 |
+| 首页 | 插件精选全屏 Hero（自动轮播）、继续观看横滑、插件海报墙；没有内容时显示引导空状态（去添加插件或视频源）；骨架加载 |
+| 短剧 | 竖屏上下滑动信息流（`TabView` 分页），KSPlayer 播放（下一集引擎预加载），点赞/关注、选集列表；双击快进/快退、长按 2 倍速、点按显隐 UI、上下滑动调亮度/音量、捏合切换适应/填充、播完自动下一集 |
+| 视频 | TVBox 最新横滑（用户导入的站点）+ 插件视频海报墙 + 分类 + 排序 + 详情（全幅剧照、海报与元信息、一键播放、剧集网格，首集播放地址预取）+ KSPlayer（播放/暂停、±10 秒、进度条、断点续播、倍速、画幅、画中画、音轨/字幕切换、睡眠定时、缓冲提示、卡顿时切换源）；详情页支持加入片单、本地评分、下载离线、分享 |
 | 漫画 | 书库海报墙 + 章节列表 + 竖向滚动阅读器，页面缓存 + 预取 + 阅读进度保存；演示漫画说明卡片 |
 | 我的 | 头部版本卡、继续观看、收藏/历史/片单/下载玻璃宫格，以及小说、直播、搜索、插件管理、源管理、设置的入口 |
 | 小说 | 公有领域在线书库（下载后离线读）+ 本地 TXT/EPUB 导入、章节切分、分页/滚动两种阅读模式、字号/主题、TTS 朗读、离线缓存；Legado 兼容书源规则模型（不内置任何书源） |
 | 直播 | M3U 频道导入、分组/收藏、EPG 节目单（XMLTV）、复用视频播放器 |
-| 搜索 | 跨所有已启用插件和 TVBox 站点聚合搜索 + 内置公有领域片库本地搜索，拼音/首字母/模糊匹配，各源进度可见、可取消、可达结果优先，单个源失败互不影响 |
+| 搜索 | 跨所有已启用插件和 TVBox 站点聚合搜索，拼音/首字母/模糊匹配，各源进度可见、可取消、可达结果优先，单个源失败互不影响 |
 
 > 注意：iOS 的 Tab 栏最多显示 5 个，所以底部 Tab 固定为首页、短剧、视频、漫画、我的；小说、直播、搜索收在「我的」里（首页右上角的放大镜也能直接进搜索），不会被系统折进「更多」。
 
@@ -43,30 +43,29 @@ Plugin authors must respect copyright and each site's terms of use. Do not write
 - **设置/我的**：分组玻璃面板 + 行内控件，替代系统的 `List` 分组样式。
 
 
-### 公有领域片库 / Public-domain library
+### 公有领域书库 / Public-domain bookshelf
 
-内置片库（`MultiSourcePlayer/Models/PublicDomainLibrary.swift`）的全部内容都是公有领域，来源只有两处：Internet Archive（视频）和 Project Gutenberg（小说，经 GITenberg 镜像，见下）。每个链接在写入代码前都用 `curl -I` 验证过返回 200，验证失败的没有写进来。
+内置书库（`MultiSourcePlayer/Models/PublicDomainLibrary.swift`）只有 4 部公有领域小说，全部来自 Project Gutenberg（经 GITenberg 镜像，见下）。应用不带任何视频：原来内置的 9 部公有领域电影（Blender 开源电影 + Internet Archive 老电影）和示例插件里的演示视频已于 2026-12-02 全部移除；首次启动时首页、视频、短剧 Tab 都是空状态，会引导用户去添加插件或视频源。每个小说链接在写入代码前都用 `curl -I` 验证过返回 200。
 
-- **电影（9 部，Internet Archive 直链）**：Big Buck Bunny、Sintel、Tears of Steel、Elephants Dream（Blender 开源电影）；Night of the Living Dead（1968）、The General（1926）、Nosferatu（1922）、Metropolis（1927）、A Trip to the Moon（1902）。
 - **小说（4 部，Project Gutenberg 纯文本）**：Pride and Prejudice（1342）、The Adventures of Sherlock Holmes（1661）、Moby-Dick（2701）、Alice's Adventures in Wonderland（11）。
-- **两处如实说明的替换**：Blender 电影改用 archive.org 镜像而非 Google 公共示例桶——因为示例桶在部分网络下返回 403；小说正文走 GITenberg 镜像（raw.githubusercontent.com/GITenberg/…）而非 gutenberg.org 直链——因为 2026-12-01 当天 gutenberg.org 在维护（503），而 Internet Archive 的 Pride and Prejudice 与 Moby-Dick 的 `_djvu.txt` 返回 401。小说的 Gutenberg 官方编号保留在代码里，可随时换回 `https://www.gutenberg.org/ebooks/<编号>`。
+- **如实说明的替换**：小说正文走 GITenberg 镜像（raw.githubusercontent.com/GITenberg/…）而非 gutenberg.org 直链——因为 2026-12-01 当天 gutenberg.org 在维护（503），而 Internet Archive 的 Pride and Prejudice 与 Moby-Dick 的 `_djvu.txt` 返回 401。小说的 Gutenberg 官方编号保留在代码里，可随时换回 `https://www.gutenberg.org/ebooks/<编号>`。
 
 插件系统：从本地 `.js` 文件或 `https` URL 安装插件，可启用/禁用/删除；每个插件在独立的沙箱 JS 运行时中运行（见下）。插件清单 v2（idj1 兼容）增加了 `pluginType`（video / shortdrama / comic / live / novel）、`allowedDomains`（声明的域名白名单，内网/IP 直连一律拒绝）、`sha256`（安装时校验）和可选的 `ed25519Signature`（作者签名，未提供公钥时只标记未验证，不伪造验证）。
 
 ### 导入插件 / 订阅 / 直播源
 
-- **单个插件**：「我的 → 插件管理 → 添加 → 从文件安装」，选 `.js` 文件（同名 `.json` 清单要放在旁边）；或「从 URL 安装」。
+- **单个插件**：最顺的是「我的 → 插件管理 → 添加 → 从剪贴板粘贴」——复制一个 `.js` 插件链接后点它，应用会自动识别并安装，安装前先做 HEAD 连通性检查，装过同 id 的插件会报「已更新」而不是重复装。也可以「从文件安装」（可多选，每个 `.js` 文件的同名 `.json` 清单要放在旁边）或「从 URL 安装」。
 - **i短剧插件订阅**：插件管理 →「订阅导入 → i短剧插件订阅」，填 `…/subscription.json` 订阅地址（或粘贴整份订阅 JSON）。每条 `plugins[]` 会按其 `manifest` 相对路径下载 `.idjplugin`（JSON 包：`{manifest, files}`），取出 `files[entry]` 源码安装为插件，清单里的 `engine` 记为 `iduanju`，`type` 决定它进哪个 Tab（shortdrama → 短剧）。插件跑在独立的 **i短剧兼容运行时**（JavaScriptCore）：`host.http.request / storage / crypto(md5, sha256, aes) / codec / log / error`，并有 `export default { home, category, search, detail, play }` 到本应用 `categories / list / search / detail / episodes / playUrl` 的适配。没有 `require`、没有文件系统、没有直接 `fetch`。
 - **订阅导入（本应用格式）**：同一入口里的「粘贴订阅 JSON」，粘贴 `{"plugins": [清单, …]}`——只校验清单格式并列出，不会自动下载源码。
-- **M3U 直播**：插件管理的「导入 M3U」或直播 Tab 里的导入按钮，选 `.m3u` 文件，频道会存到本地，在「直播」Tab 查看。
-- **TVBox / MAC 源**：「我的 → 源管理」里有四种导入方式——粘贴整份 TVBox 配置 JSON、粘贴分享文本（含 base64 长串）、填订阅链接直接拉取、从 `.json` / `.txt` 文件导入。配置里每个 `type` 为 `0` / `1` 的站点会各自成为一条源（一次通常导入十几到几十个），只保留 `api` 为 http(s) 的影视站点，重复接口自动跳过；只含 `{"urls":[…]}` 的简表和单个 CMS 接口地址也能直接吃。每条源可单独启用/禁用、测速、左滑删除。导入后：视频页出现「TVBox 最新」横滑，全局搜索会并发查询所有已启用的站点，详情页按 MacCMS 的 `vod_play_url` 拆出线路与选集，能直接播放的 http(s) 直链进选集网格。需要站点解析器的线路、magnet/ed2k 线路会被跳过。仓库不内置任何源列表。
+- **M3U 直播**：插件管理的「导入 M3U」或直播 Tab 里的导入按钮，选 `.m3u` 文件；复制了 M3U 链接或整份 M3U 文本后，用「从剪贴板粘贴」也会自动识别并导入。频道会存到本地，在「直播」Tab 查看。
+- **TVBox / MAC 源**：「我的 → 源管理」里最顺的是「从剪贴板粘贴（自动识别）」——复制一份 TVBox 配置或订阅链接后点它，自动识别并导入。也可以粘贴整份 TVBox 配置 JSON、粘贴分享文本（含 base64 长串）、填订阅链接直接拉取（支持一次粘贴多行链接批量导入）、从 `.json` / `.txt` 文件导入（可多选）。配置里每个 `type` 为 `0` / `1` 的站点会各自成为一条源（一次通常导入十几到几十个），只保留 `api` 为 http(s) 的影视站点，重复接口自动跳过；只含 `{"urls":[…]}` 的简表和单个 CMS 接口地址也能直接吃。每条源可单独启用/禁用、测速、左滑删除。导入后：视频页出现「TVBox 最新」横滑，全局搜索会并发查询所有已启用的站点，详情页按 MacCMS 的 `vod_play_url` 拆出线路与选集，能直接播放的 http(s) 直链进选集网格。需要站点解析器的线路、magnet/ed2k 线路会被跳过。仓库不内置任何源列表。
 
 ### 搜索、源管理与断点续播（映匣思路）
 
 - 搜索支持中文近似标题、拼音全拼和首字母；搜索时会显示每个源的进度（搜索中/完成 N 条/失败），可随时取消；结果按可达性优先排序（先对封面做 HEAD 检查），再按评分。
 - 源管理里可以启用/禁用每个插件源和 TVBox 站点、测速、更新；TVBox 站点以 MacCMS 协议直连搜索与详情，不经过任何中转。
 - 收藏/历史会记住看到第几集和断点；「清除观看历史」会清掉历史和断点，但收藏不受影响。
-- 播放卡住时（AVPlayer 播放失败/停滞）会提示切换源：列出其他已启用源的同一标题，选一个就从当前位置继续播。
+- 播放卡住时（KSPlayer 播放失败/停滞）会提示切换源：列出其他已启用源的同一标题，选一个就从当前位置继续播。
 
 ### 播放设置
 
@@ -99,9 +98,9 @@ Plugin authors must respect copyright and each site's terms of use. Do not write
 
 ### 明确不在范围内的 / Out of scope
 
-- **MPVKit / libmpv / FFmpeg**：不集成。播放内核只有 iOS AVPlayer；锐化用 Core Image 近似，不是 FSR 超分。
+- **MPVKit / libmpv**：不集成。播放内核是自带的 KSPlayer（`Vendor/KSPlayer/`）+ FFmpegKit（SPM，FFmpeg 9），走 FFmpeg + VideoToolbox + Metal 渲染，KSAVPlayer 只作回退；锐化用 Core Image 近似，不是 FSR 超分。
 - **JAR 执行、Python / Node 运行时**：TVBox 配置里 Python 类型只做建模，不执行；不跑 JAR、不内嵌 Python/Node。
-- **真实内容源**：不内置任何 CMS 源列表（映匣的 47 个源一个也没带）、不内置 idj-plugins 订阅地址、不带任何抓取器。演示内容仍是公有领域样片。
+- **真实内容源**：不内置任何 CMS 源列表（映匣的 47 个源一个也没带）、不内置 idj-plugins 订阅地址、不带任何抓取器、不带任何演示视频。
 - **弹幕渲染**：只有样式设置，没有弹幕源。
 - **EPG**：节目单需用户自己提供 XMLTV 数据（`EPGStore.parseXMLTV` 已备好），否则显示「暂无节目单」。
 
@@ -150,7 +149,7 @@ MultiSourcePlayer.xcodeproj/        Xcode 工程
 MultiSourcePlayer/
   App/          MultiSourcePlayerApp.swift, ContentView.swift
   Models/       Models.swift (MediaItem, Episode, Chapter, MangaPage,
-                PublicDomainLibrary.swift (内置公有领域片库：9 部电影 + 4 本小说)
+                PublicDomainLibrary.swift（内置公有领域书库：4 本小说，无视频）
                 PluginManifest v2, SearchResult, SourceCategory,
                 LiveChannel, EPGProgram, …)
   Plugins/      PluginManager.swift, PluginRuntime.swift, QuickJSEngine.swift
@@ -171,7 +170,7 @@ MultiSourcePlayer/
 Plugins/
   plugin-api.d.ts                   插件 API 的 TypeScript 定义
   Examples/
-    sample-public-domain.js         唯一内置示例插件（公有领域演示）
+    sample-public-domain.js         唯一内置示例插件（仅两章占位漫画，无视频）
     sample-manifest.json            示例插件清单（v2：含域名白名单与 SHA-256）
 THIRD_PARTY_NOTICES.md              上游项目致谢与许可证说明
 ```
@@ -181,7 +180,7 @@ THIRD_PARTY_NOTICES.md              上游项目致谢与许可证说明
 1. 需要 macOS + Xcode 15 或更高版本（**本项目不能在 Linux 上编译**，它是 Xcode 工程；本仓库的 Linux 环境只能做文件检查）。
 2. 双击 `MultiSourcePlayer.xcodeproj`，或 `open MultiSourcePlayer.xcodeproj`。
 3. 选择一个 iOS 17+ 的模拟器或真机，`⌘R` 运行。
-4. 首次启动会自动安装内置示例插件；首页、视频 Tab 直接就有 9 部公有领域电影可看，小说 Tab 可在线下载 4 部公有领域小说；短剧/漫画 Tab 有演示内容；直播 Tab 需要自己导入 M3U。
+4. 首次启动会自动安装内置示例插件（只提供两章占位漫画）。首页、视频、短剧 Tab 初始是空状态，会引导你添加插件或视频源；小说 Tab 可在线下载 4 部公有领域小说；直播 Tab 需要自己导入 M3U。
 
 ## 用 GitHub Actions 打 IPA（没有 Mac 也能打）/ Build IPA with GitHub Actions
 
@@ -237,7 +236,7 @@ THIRD_PARTY_NOTICES.md              上游项目致谢与许可证说明
 4. 在应用里打开「我的 → 插件管理 → 添加 → 从文件安装」，选 `.js` 文件（同名 `.json` 清单要放在旁边）。
 5. 只写你有权使用的来源；遵守版权和目标站点的使用条款。
 
-示例插件（节选思路）：`search` 在本地数组里按标题/作者/标签过滤；`playUrl` 返回公有领域 MP4 直链；`pages` 返回占位图 URL。完整代码见 `Plugins/Examples/sample-public-domain.js`。
+示例插件（节选思路）：`search` 在本地数组里按标题/作者/标签过滤；`pages` 返回占位图 URL（示例插件不提供视频，`episodes()` 返回空数组）。完整代码见 `Plugins/Examples/sample-public-domain.js`。
 
 ## 许可证 / License
 
@@ -247,6 +246,7 @@ This project is licensed under the **GNU General Public License v3.0**. See `LIC
 
 ## 演示内容说明 / Demo-only content
 
-- 视频：9 部公有领域电影，Internet Archive 直链（见「公有领域片库」一节）；示例插件里另有 Big Buck Bunny / Sintel / Tears of Steel 的 Google 公共示例桶链接，仅作插件演示。
-- 漫画：`https://picsum.photos/seed/…` 占位图，仅用于演示阅读器。
+- 视频：无。原来内置的 9 部公有领域电影和示例插件里的演示视频（Big Buck Bunny / Sintel / Tears of Steel）已于 2026-12-02 全部移除。
+- 漫画：示例插件里的两章占位漫画，`https://picsum.photos/seed/…` 占位图，仅用于演示阅读器。
+- 小说：4 部公有领域小说（见「公有领域书库」一节）。
 - 除此之外没有任何内置内容源、账号、Token 或凭据。

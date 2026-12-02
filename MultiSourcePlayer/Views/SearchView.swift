@@ -17,13 +17,8 @@ struct SearchView: View {
     @State private var query = ""
     @State private var selected: MediaItem?
 
-    /// Local matches from the built-in public-domain library.
-    private var builtinResults: [MediaItem] {
-        PublicDomainLibrary.search(query)
-    }
-
     private var hasAnything: Bool {
-        !builtinResults.isEmpty || !searchService.results.isEmpty
+        !searchService.results.isEmpty
     }
 
     var body: some View {
@@ -32,10 +27,6 @@ struct SearchView: View {
                 VStack(alignment: .leading, spacing: 20) {
                     if searchService.isSearching || !searchService.perSourceProgress.isEmpty {
                         progressPanel
-                    }
-
-                    if !builtinResults.isEmpty {
-                        shelf(title: "内置片库", items: builtinResults)
                     }
 
                     if !searchService.results.isEmpty {
@@ -66,7 +57,7 @@ struct SearchView: View {
                         InfoCardView(
                             icon: "text.magnifyingglass",
                             title: "跨源搜索",
-                            message: "输入关键词后，会同时查询内置公有领域片库和所有已启用的插件。各源进度与失败互不影响。"
+                            message: "输入关键词后，会同时查询所有已启用的插件和视频源。各源进度与失败互不影响。"
                         )
                     }
                 }

@@ -11,10 +11,16 @@ import UniformTypeIdentifiers
 
 // MARK: - Plugin manager UI
 
-/// Install, enable/disable and remove plugins. Installing from a file
-/// uses the document picker; installing from a URL downloads the `.js`
-/// once over https. The sample plugin is listed like any other plugin
-/// and can be removed.
+/// Install, enable/disable and remove plugins.
+///
+/// Adding a plugin has one front door now: "从剪贴板粘贴" reads the
+/// clipboard once (only on tap — never on appear) and `SmartPaste`
+/// routes the content to the right importer: a `.js` link installs
+/// directly, a `subscription.json` link/text installs an i短剧
+/// subscription, an M3U link/text imports live channels, and a generic
+/// subscription JSON is validated. Manual file / URL / paste flows
+/// remain for everything else. The sample plugin is listed like any
+/// other plugin and can be removed.
 struct PluginManagerView: View {
     @EnvironmentObject private var pluginManager: PluginManager
     @Environment(\.dismiss) private var dismiss
@@ -29,6 +35,7 @@ struct PluginManagerView: View {
     @State private var urlString = ""
     @State private var manifestText = ""
     @State private var message: String?
+    @State private var messageIsError = false
     @State private var isInstalling = false
 
     var body: some View {
@@ -43,6 +50,10 @@ struct PluginManagerView: View {
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
+                }
+
+                if pluginManager.plugins.isEmpty {
+                    guidedEmptyState
                 }
 
                 Section("已安装插件") {
@@ -73,6 +84,7 @@ struct PluginManagerView: View {
                         .swipeActions {
                             Button("删除", role: .destructive) {
                                 pluginManager.remove(plugin)
+                                setMessage("已删除插件：\(plugin.manifest.name)", isError: false)
                             }
                         }
                     }
@@ -88,17 +100,22 @@ struct PluginManagerView: View {
                 }
 
                 Section("版权提示") {
-                    Text("插件必须尊重版权和各网站的使用条款。本应用不自带任何真实内容源，只内置一个公有领域示例插件。安装来路不明的插件有风险：插件只能在沙箱里运行，但仍请只安装你信任的来源。")
+                    Text("插件必须尊重版权和各网站的使用条款。本应用不自带任何视频，只内置一个提供占位漫画的示例插件。安装来路不明的插件有风险：插件只能在沙箱里运行，但仍请只安装你信任的来源。")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
 
                 if let message {
-                    Section { Text(message).font(.subheadline) }
+                    Section {
+                        Label(message, systemImage: messageIsError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
+                            .font(.subheadline)
+                            .foregroundStyle(messageIsError ? Palette.rose : .primary)
+                    }
                 }
             }
             .scrollContentBackground(.hidden)
             .background { ScreenBackdrop() }
+            .sensoryFeedback(messageIsError ? .error : .success, trigger: message)
             .navigationTitle("插件管理")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -107,7 +124,8 @@ struct PluginManagerView: View {
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu("添加") {
-                        Button("从文件安装") { showingImporter = true }
+                        Button("从剪贴板粘贴") { Task { await smartPaste() } }
+                        Button("从文件安装（可多选）") { showingImporter = true }
                         Button("从 URL 安装") { showingURLInstall = true }
                     }
                 }
@@ -115,9 +133,9 @@ struct PluginManagerView: View {
             .fileImporter(
                 isPresented: $showingImporter,
                 allowedContentTypes: [UTType(filenameExtension: "js") ?? .plainText, UTType.json],
-                allowsMultipleSelection: false
+                allowsMultipleSelection: true
             ) { result in
-                Task { await installFromFile(result) }
+                Task { await installFromFiles(result) }
             }
             .fileImporter(
                 isPresented: $showingM3UImporter,
@@ -145,7 +163,7 @@ struct PluginManagerView: View {
                         }
                         ToolbarItem(placement: .topBarTrailing) {
                             Button("导入") {
-                                if importSubscription() {
+                                if importSubscription(subscriptionText) {
                                     showingSubscriptionSheet = false
                                 }
                             }
@@ -177,7 +195,7 @@ struct PluginManagerView: View {
                         }
                         ToolbarItem(placement: .topBarTrailing) {
                             Button("导入") {
-                                Task { await importIDuanJuSubscription() }
+                                Task { await importIDuanJuSubscription(iduanjuText) }
                             }
                             .disabled(isInstalling || iduanjuText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                         }
@@ -191,11 +209,106 @@ struct PluginManagerView: View {
                     .textInputAutocapitalization(.never)
                 Button("取消", role: .cancel) {}
                 Button("安装") {
-                    Task { await installFromURL() }
+                    Task { await installFromURLString(urlString, manifestId: manifestText) }
                 }
             } message: {
                 Text("只支持 https 链接。安装时需要同时提供该插件的 manifest（id、名称、版本等），见 Plugins/Examples/sample-manifest.json 的格式。")
             }
+        }
+    }
+
+    // MARK: - Guided empty state
+
+    /// First-run guide: three steps, each one a button.
+    private var guidedEmptyState: some View {
+        Section {
+            VStack(alignment: .leading, spacing: 10) {
+                Label("还没有插件", systemImage: "puzzlepiece.extension")
+                    .font(.headline)
+                Text("复制一个插件链接、订阅地址或 M3U 链接，然后点下面的按钮，应用会自动识别并安装。也可以直接从文件安装 .js 插件（可多选）。")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                HStack(spacing: 10) {
+                    Button("从剪贴板粘贴") { Task { await smartPaste() } }
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(Palette.onAccent)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 9)
+                        .background(Palette.accent, in: Capsule())
+                    Button("从文件安装") { showingImporter = true }
+                        .font(.system(size: 14, weight: .medium))
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 9)
+                        .background(.ultraThinMaterial, in: Capsule())
+                        .overlay(Capsule().strokeBorder(Palette.hairline, lineWidth: 0.6))
+                }
+            }
+            .padding(.vertical, 4)
+        }
+    }
+
+    // MARK: - Feedback
+
+    private func setMessage(_ text: String, isError: Bool) {
+        message = text
+        messageIsError = isError
+    }
+
+    // MARK: - Smart paste
+
+    /// Read the clipboard once (only ever called from a tap) and route
+    /// its content to the right importer.
+    @MainActor
+    private func smartPaste() async {
+        guard let text = SmartPaste.clipboardText(), !text.isEmpty else {
+            setMessage("剪贴板是空的。先复制一个插件链接、订阅或 M3U 链接。", isError: true)
+            return
+        }
+        switch SmartPaste.detect(text) {
+        case .pluginJSURL(let url), .httpURL(let url):
+            await installFromURL(url, manifestId: "")
+        case .iduanjuSubscriptionURL(let url):
+            await importIDuanJuSubscription(url.absoluteString)
+        case .jsonURL(let url):
+            await importSubscriptionJSON(from: url)
+        case .subscriptionJSON:
+            if (try? IDuanJuImporter.parse(text.data(using: .utf8) ?? Data())) != nil {
+                await importIDuanJuSubscription(text)
+            } else if importSubscription(text) {
+                // Validated; the message is set inside.
+            }
+        case .m3uURL(let url):
+            await importM3UFromURL(url)
+        case .m3uText:
+            importM3UText(text)
+        case .tvBoxConfig:
+            setMessage("这是 TVBox 配置，不是插件。请到「我的 → 来源管理」里粘贴导入。", isError: false)
+        case .unknown:
+            setMessage("剪贴板里没有可识别的插件、订阅或 M3U 内容。复制 .js 插件链接、subscription.json 或 M3U 链接后再试。", isError: true)
+        }
+    }
+
+    /// Fetch a JSON link and treat it as a subscription: i短剧 first,
+    /// then the app's own subscription format.
+    @MainActor
+    private func importSubscriptionJSON(from url: URL) async {
+        guard await SmartPaste.reachable(url) else {
+            setMessage("连不上这个地址（\(url.host ?? url.absoluteString)），检查链接或网络后再试。", isError: true)
+            return
+        }
+        do {
+            let (data, _) = try await URLSession.shared.data(from: url)
+            guard let text = String(data: data, encoding: .utf8) else {
+                setMessage("这个链接返回的不是文本。", isError: true)
+                return
+            }
+            if (try? IDuanJuImporter.parse(data)) != nil {
+                await importIDuanJuSubscription(text)
+            } else {
+                _ = importSubscription(text)
+            }
+        } catch {
+            setMessage("订阅获取失败：\(error.localizedDescription)", isError: true)
         }
     }
 
@@ -205,8 +318,8 @@ struct PluginManagerView: View {
     /// `subscription.json` (packages are then downloaded) or the pasted
     /// document itself (packages must use absolute URLs).
     @MainActor
-    private func importIDuanJuSubscription() async {
-        let input = iduanjuText.trimmingCharacters(in: .whitespacesAndNewlines)
+    private func importIDuanJuSubscription(_ input: String) async {
+        let input = input.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !input.isEmpty, !isInstalling else { return }
         isInstalling = true
         defer { isInstalling = false }
@@ -214,13 +327,17 @@ struct PluginManagerView: View {
             var entries: [IDuanJuSubscriptionEntry] = []
             var base: URL?
             if let url = URL(string: input), let scheme = url.scheme, scheme.lowercased().hasPrefix("http") {
+                guard await SmartPaste.reachable(url) else {
+                    setMessage("连不上订阅地址（\(url.host ?? url.absoluteString)），检查链接或网络后再试。", isError: true)
+                    return
+                }
                 let (data, _) = try await URLSession.shared.data(from: url)
                 let document = try IDuanJuImporter.parse(data)
                 entries = document.plugins
                 base = url.deletingLastPathComponent()
             } else {
                 guard let data = input.data(using: .utf8) else {
-                    message = "订阅内容不是文本。"
+                    setMessage("订阅内容不是文本。", isError: true)
                     return
                 }
                 let document = try IDuanJuImporter.parse(data)
@@ -229,32 +346,40 @@ struct PluginManagerView: View {
             }
 
             var installed: [String] = []
+            var updated: [String] = []
             var failures: [String] = []
             for entry in entries {
                 do {
+                    let existed = pluginManager.plugins.contains { $0.manifest.name == entry.name }
                     let plugin = try await IDuanJuImporter.install(
                         entry: entry,
                         base: base,
                         pluginManager: pluginManager
                     )
-                    installed.append(plugin.manifest.name)
+                    if existed { updated.append(plugin.manifest.name) } else { installed.append(plugin.manifest.name) }
                 } catch {
                     failures.append("\(entry.name)：\(error.localizedDescription)")
                 }
             }
 
-            if installed.isEmpty {
-                message = "i短剧 订阅没有装上任何插件。\n" + failures.prefix(4).joined(separator: "\n")
+            if installed.isEmpty && updated.isEmpty {
+                setMessage("i短剧 订阅没有装上任何插件。\n" + failures.prefix(4).joined(separator: "\n"), isError: true)
             } else {
-                message = "已安装 \(installed.count) 个 i短剧 插件（\(installed.joined(separator: "、"))）"
-                if !failures.isEmpty {
-                    message = (message ?? "") + "\n失败 \(failures.count) 个：" + failures.prefix(4).joined(separator: "\n")
+                var summary = ""
+                if !installed.isEmpty { summary += "已安装 \(installed.count) 个 i短剧 插件（\(installed.joined(separator: "、"))）" }
+                if !updated.isEmpty {
+                    if !summary.isEmpty { summary += "\n" }
+                    summary += "已更新 \(updated.count) 个（\(updated.joined(separator: "、"))）"
                 }
+                if !failures.isEmpty {
+                    summary += "\n失败 \(failures.count) 个：" + failures.prefix(4).joined(separator: "\n")
+                }
+                setMessage(summary, isError: !failures.isEmpty && installed.isEmpty && updated.isEmpty)
                 iduanjuText = ""
                 showingIDuanJuSheet = false
             }
         } catch {
-            message = "i短剧 订阅导入失败：\(error.localizedDescription)"
+            setMessage("i短剧 订阅导入失败：\(error.localizedDescription)", isError: true)
         }
     }
 
@@ -262,15 +387,15 @@ struct PluginManagerView: View {
     /// verified and listed — nothing is installed, because a
     /// subscription carries no plugin source. Returns true on success
     /// (the sheet closes only then, so an error stays visible).
-    private func importSubscription() -> Bool {
+    private func importSubscription(_ text: String) -> Bool {
         do {
-            let manifests = try PluginSubscription.importFromPaste(subscriptionText)
+            let manifests = try PluginSubscription.importFromPaste(text)
             let names = manifests.map(\.name).joined(separator: "、")
-            message = "已验证 \(manifests.count) 个插件清单（\(names)），需另行安装 .js 源码。"
+            setMessage("已验证 \(manifests.count) 个插件清单（\(names)），需另行安装 .js 源码。", isError: false)
             subscriptionText = ""
             return true
         } catch {
-            message = "订阅导入失败：\(error.localizedDescription)"
+            setMessage("订阅导入失败：\(error.localizedDescription)", isError: true)
             return false
         }
     }
@@ -280,66 +405,137 @@ struct PluginManagerView: View {
             let urls = try result.get()
             guard let m3uURL = urls.first else { return }
             guard m3uURL.startAccessingSecurityScopedResource() else {
-                message = "无法读取选择的文件。"
+                setMessage("无法读取选择的文件。", isError: true)
                 return
             }
             defer { m3uURL.stopAccessingSecurityScopedResource() }
             let data = try Data(contentsOf: m3uURL)
             let channels = M3UParser.parse(data: data)
             try M3UChannelStore.save(channels)
-            message = "已导入 \(channels.count) 个直播频道（在「直播」Tab 查看）"
+            setMessage("已导入 \(channels.count) 个直播频道（在「直播」Tab 查看）", isError: false)
         } catch {
-            message = "M3U 导入失败：\(error.localizedDescription)"
+            setMessage("M3U 导入失败：\(error.localizedDescription)", isError: true)
+        }
+    }
+
+    private func importM3UText(_ text: String) {
+        guard let data = text.data(using: .utf8) else {
+            setMessage("M3U 内容不是文本。", isError: true)
+            return
+        }
+        do {
+            let channels = M3UParser.parse(data: data)
+            try M3UChannelStore.save(channels)
+            setMessage("已导入 \(channels.count) 个直播频道（在「直播」Tab 查看）", isError: false)
+        } catch {
+            setMessage("M3U 导入失败：\(error.localizedDescription)", isError: true)
+        }
+    }
+
+    @MainActor
+    private func importM3UFromURL(_ url: URL) async {
+        guard await SmartPaste.reachable(url) else {
+            setMessage("连不上这个地址（\(url.host ?? url.absoluteString)），检查链接或网络后再试。", isError: true)
+            return
+        }
+        do {
+            let (data, _) = try await URLSession.shared.data(from: url)
+            let channels = M3UParser.parse(data: data)
+            try M3UChannelStore.save(channels)
+            setMessage("已导入 \(channels.count) 个直播频道（在「直播」Tab 查看）", isError: false)
+        } catch {
+            setMessage("M3U 导入失败：\(error.localizedDescription)", isError: true)
         }
     }
 
     // MARK: - Install flows
 
-    private func installFromFile(_ result: Result<[URL], Error>) async {
+    /// Batch file install: every `.js` file the user picked is
+    /// installed; each needs its manifest next to it with the same
+    /// base name, e.g. `my-plugin.js` + `my-plugin.json`. The summary
+    /// tells new installs apart from updates of an existing plugin.
+    private func installFromFiles(_ result: Result<[URL], Error>) async {
         do {
             let urls = try result.get()
-            guard let jsURL = urls.first else { return }
-            guard jsURL.startAccessingSecurityScopedResource() else {
-                message = "无法读取选择的文件。"
+            let jsURLs = urls.filter { $0.pathExtension.lowercased() == "js" }
+            guard !jsURLs.isEmpty else {
+                setMessage("请选择 .js 插件文件（可多选）；只选 .json 清单装不上插件。", isError: true)
                 return
             }
-            defer { jsURL.stopAccessingSecurityScopedResource() }
-            let source = try String(contentsOf: jsURL, encoding: .utf8)
-            // The manifest is expected next to the .js file with the same
-            // base name, e.g. `my-plugin.js` + `my-plugin.json`.
-            let manifestURL = jsURL.deletingPathExtension().appendingPathExtension("json")
-            let manifestData = try Data(contentsOf: manifestURL)
-            let manifest = try JSONDecoder().decode(PluginManifest.self, from: manifestData)
-            let installed = try pluginManager.install(source: source, manifest: manifest)
-            message = "已安装插件：\(installed.manifest.name)"
+            var installed: [String] = []
+            var updated: [String] = []
+            var failures: [String] = []
+            for jsURL in jsURLs {
+                guard jsURL.startAccessingSecurityScopedResource() else {
+                    failures.append("\(jsURL.lastPathComponent)：无法读取文件")
+                    continue
+                }
+                defer { jsURL.stopAccessingSecurityScopedResource() }
+                do {
+                    let source = try String(contentsOf: jsURL, encoding: .utf8)
+                    let manifestURL = jsURL.deletingPathExtension().appendingPathExtension("json")
+                    let manifestData = try Data(contentsOf: manifestURL)
+                    let manifest = try JSONDecoder().decode(PluginManifest.self, from: manifestData)
+                    let existed = pluginManager.plugins.contains { $0.id == manifest.id }
+                    let installedPlugin = try pluginManager.install(source: source, manifest: manifest)
+                    if existed { updated.append(installedPlugin.manifest.name) } else { installed.append(installedPlugin.manifest.name) }
+                } catch {
+                    failures.append("\(jsURL.lastPathComponent)：\(error.localizedDescription)")
+                }
+            }
+            var summary = ""
+            if !installed.isEmpty { summary += "已安装 \(installed.count) 个插件（\(installed.joined(separator: "、"))）" }
+            if !updated.isEmpty {
+                if !summary.isEmpty { summary += "\n" }
+                summary += "已更新 \(updated.count) 个（\(updated.joined(separator: "、"))）"
+            }
+            if !failures.isEmpty {
+                if !summary.isEmpty { summary += "\n" }
+                summary += "失败 \(failures.count) 个：" + failures.prefix(4).joined(separator: "\n")
+            }
+            if summary.isEmpty { summary = "没有装上任何插件。" }
+            setMessage(summary, isError: installed.isEmpty && updated.isEmpty)
         } catch {
-            message = "安装失败：\(error.localizedDescription)"
+            setMessage("安装失败：\(error.localizedDescription)", isError: true)
         }
     }
 
-    private func installFromURL() async {
+    private func installFromURLString(_ raw: String, manifestId: String) async {
+        guard let url = URL(string: raw.trimmingCharacters(in: .whitespacesAndNewlines)) else {
+            setMessage("URL 无效。", isError: true)
+            return
+        }
+        await installFromURL(url, manifestId: manifestId)
+    }
+
+    /// Install one plugin from an https URL. A HEAD request runs first
+    /// so a dead link fails fast with a clear error instead of hanging
+    /// the install; an already-installed id is reported as an update.
+    private func installFromURL(_ url: URL, manifestId: String) async {
         isInstalling = true
         defer { isInstalling = false }
-        guard let url = URL(string: urlString.trimmingCharacters(in: .whitespacesAndNewlines)) else {
-            message = "URL 无效。"
+        guard await SmartPaste.reachable(url) else {
+            setMessage("连不上这个地址（\(url.host ?? url.absoluteString)），检查链接或网络后再试。", isError: true)
             return
         }
         // URL installs need a manifest. For now the manifest is built
         // from the id the user typed; authors should ship a manifest
         // JSON next to their .js file — see README "Writing a plugin".
+        let fallbackId = url.deletingPathExtension().lastPathComponent
         let manifest = PluginManifest(
-            id: manifestText.isEmpty ? url.deletingPathExtension().lastPathComponent : manifestText,
-            name: manifestText.isEmpty ? url.deletingPathExtension().lastPathComponent : manifestText,
+            id: manifestId.isEmpty ? fallbackId : manifestId,
+            name: manifestId.isEmpty ? fallbackId : manifestId,
             version: "0.1.0",
             author: "unknown",
             description: "从 URL 安装的插件（请在 manifest 中补充完整信息）。",
             kinds: [.video]
         )
+        let existed = pluginManager.plugins.contains { $0.id == manifest.id }
         do {
             let installed = try await pluginManager.install(fromRemoteJS: url, manifest: manifest)
-            message = "已安装插件：\(installed.manifest.name)"
+            setMessage(existed ? "已更新插件：\(installed.manifest.name)" : "已安装插件：\(installed.manifest.name)", isError: false)
         } catch {
-            message = "安装失败：\(error.localizedDescription)"
+            setMessage("安装失败：\(error.localizedDescription)", isError: true)
         }
     }
 }

@@ -18,6 +18,7 @@
 		300000000000000000000006 /* MediaStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000006 /* MediaStore.swift */; };
 		300000000000000000000007 /* SearchService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000007 /* SearchService.swift */; };
 		300000000000000000000008 /* CacheManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000008 /* CacheManager.swift */; };
+		3000000000000000000000A2 /* SmartPaste.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2000000000000000000000A2 /* SmartPaste.swift */; };
 		300000000000000000000009 /* VideoPlayerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000009 /* VideoPlayerView.swift */; };
 		30000000000000000000000A /* ShortDramaPlayerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20000000000000000000000A /* ShortDramaPlayerView.swift */; };
 		30000000000000000000000B /* VideoBrowserView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20000000000000000000000B /* VideoBrowserView.swift */; };
@@ -137,6 +138,7 @@
 		200000000000000000000006 /* MediaStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaStore.swift; sourceTree = "<group>"; };
 		200000000000000000000007 /* SearchService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SearchService.swift; sourceTree = "<group>"; };
 		200000000000000000000008 /* CacheManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CacheManager.swift; sourceTree = "<group>"; };
+		2000000000000000000000A2 /* SmartPaste.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SmartPaste.swift; sourceTree = "<group>"; };
 		200000000000000000000009 /* VideoPlayerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoPlayerView.swift; sourceTree = "<group>"; };
 		20000000000000000000000A /* ShortDramaPlayerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShortDramaPlayerView.swift; sourceTree = "<group>"; };
 		20000000000000000000000B /* VideoBrowserView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoBrowserView.swift; sourceTree = "<group>"; };
@@ -417,6 +419,7 @@
 				200000000000000000000030 /* SourceManager.swift */,
 				200000000000000000000031 /* PinyinSearch.swift */,
 				20000000000000000000003E /* DownloadManager.swift */,
+				2000000000000000000000A2 /* SmartPaste.swift */,
 			);
 			path = Services;
 			sourceTree = "<group>";
@@ -614,6 +617,7 @@
 				300000000000000000000006 /* MediaStore.swift in Sources */,
 				300000000000000000000007 /* SearchService.swift in Sources */,
 				300000000000000000000008 /* CacheManager.swift in Sources */,
+				3000000000000000000000A2 /* SmartPaste.swift in Sources */,
 				300000000000000000000009 /* VideoPlayerView.swift in Sources */,
 				30000000000000000000000A /* ShortDramaPlayerView.swift in Sources */,
 				30000000000000000000000B /* VideoBrowserView.swift in Sources */,

@@ -372,10 +372,11 @@ final class PluginManager: ObservableObject {
     // MARK: - Bundled sample plugin
 
     /// The sample plugin ships in the app bundle and returns only
-    /// public-domain demo items (Blender Foundation open movies and
-    /// placeholder manga pages). It is the only source the app ever has
-    /// out of the box, so a fresh install is never empty — and never
-    /// contains real third-party content.
+    /// placeholder manga pages (two chapters of picsum.photos images).
+    /// It contains no video at all since 2026-12-02, when the demo
+    /// videos were removed from the app. It exists so a fresh install
+    /// can show the manga tab working — video only ever comes from
+    /// plugins and sources the user adds.
     private func installBundledSampleIfNeeded() {
         guard !plugins.contains(where: { $0.id == "sample-public-domain" }) else { return }
         guard let manifestURL = Bundle.main.url(forResource: "sample-manifest", withExtension: "json"),

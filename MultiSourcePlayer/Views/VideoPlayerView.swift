@@ -114,13 +114,14 @@ struct VideoPlayerView: View {
     @State private var isPlaying = false
     @State private var currentTime: TimeInterval = 0
     @State private var duration: TimeInterval = 0
-    @State private var buffered: TimeInterval = 0
     @State private var progressTick = 0
 
     @State private var showChrome = true
     @State private var hideTask: Task<Void, Never>?
 
     @State private var fillsScreen = false
+    // Drag-to-seek state, owned by the pictureDrag gesture. The seek
+    // bar keeps its own copy inside PlayerSeekSection.
     @State private var isScrubbing = false
     @State private var scrubValue: TimeInterval = 0
     @State private var activePanel: PlayerPanelKind?
@@ -171,6 +172,15 @@ struct VideoPlayerView: View {
                     .onTapGesture { toggleChrome() }
             } else {
                 ProgressView().tint(.white)
+            }
+
+            // Buffering indicator: the engine reports `isLoading` while
+            // it waits for the first frame or rebuffers mid-stream.
+            // (Before this, `isLoadingNow` was mirrored but never drawn.)
+            if isLoadingNow && playbackError == nil, engine != nil {
+                ProgressView()
+                    .controlSize(.large)
+                    .tint(.white)
             }
 
             chrome.opacity(showChrome ? 1 : 0)
@@ -269,11 +279,6 @@ struct VideoPlayerView: View {
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-
-                Text("\(format(currentTime)) / \(format(duration))")
-                    .font(.system(size: 11, weight: .medium, design: .rounded))
-                    .monospacedDigit()
-                    .foregroundStyle(.white.opacity(0.7))
             }
 
             HStack(spacing: 10) {
@@ -351,28 +356,13 @@ struct VideoPlayerView: View {
 
     private var bottomStack: some View {
         VStack(spacing: 6) {
-            if duration > 0 {
-                SeekBar(
-                    currentTime: currentTime,
+            if let engine, duration > 0 {
+                PlayerSeekSection(
+                    engine: engine,
                     duration: duration,
-                    buffered: buffered,
-                    isScrubbing: isScrubbing,
-                    scrubValue: scrubValue,
-                    onScrubBegan: { value in
-                        isScrubbing = true
-                        scrubValue = value
-                        hideTask?.cancel()
-                    },
-                    onScrubChanged: { value in scrubValue = value },
-                    onScrubEnded: { value in
-                        isScrubbing = false
-                        seek(to: value)
-                        poke()
-                    },
-                    onTap: { value in
-                        seek(to: value)
-                        poke()
-                    }
+                    onSeek: { value in seek(to: value) },
+                    onScrubBegan: { hideTask?.cancel() },
+                    onScrubEnded: { poke() }
                 )
             }
 
@@ -575,7 +565,7 @@ struct VideoPlayerView: View {
             if let size = engine?.naturalSize, size.width > 0 {
                 infoRow("分辨率", "\(Int(size.width))×\(Int(size.height))")
             }
-            infoRow("缓冲", format(buffered))
+            infoRow("缓冲", format(engine?.buffered ?? 0))
             infoRow("解码", engine?.isFFmpegBacked == true ? "FFmpeg + Metal" : "AVFoundation")
         }
         .padding(.vertical, 4)
@@ -641,7 +631,8 @@ struct VideoPlayerView: View {
                 if abs(dx) > abs(dy) * 1.4 {
                     guard duration > 0 else { return }
                     let delta = Double(dx / max(UIScreen.main.bounds.width, 1)) * duration * 0.6
-                    let target = min(max(0, (isScrubbing ? scrubValue : currentTime) + delta), duration)
+                    let base = isScrubbing ? scrubValue : (engine?.currentTime ?? currentTime)
+                    let target = min(max(0, base + delta), duration)
                     isScrubbing = true
                     scrubValue = target
                     hud = "\(format(target))"
@@ -734,20 +725,22 @@ struct VideoPlayerView: View {
             }
         }
 
-        // Mirror the engine's clock into the page's own state, throttling the
-        // progress callback to roughly once a second like before.
+        // The seek row subscribes to the 10 Hz clock itself (see
+        // PlayerSeekSection); the page only mirrors the slow-moving
+        // state — playing, loading, error, duration — and the time
+        // once a second for resume progress. That keeps the whole page
+        // from rebuilding 10x a second while a video plays.
         engineSink = engine.$revision
             .receive(on: RunLoop.main)
             .sink { [weak engine] _ in
                 guard let engine else { return }
-                self.currentTime = engine.currentTime
-                self.duration = engine.duration
-                self.buffered = engine.buffered
-                self.isPlaying = engine.isPlaying
-                self.playbackError = engine.failure
-                self.isLoadingNow = engine.isLoading
+                if engine.duration != self.duration { self.duration = engine.duration }
+                if engine.isPlaying != self.isPlaying { self.isPlaying = engine.isPlaying }
+                if engine.failure != self.playbackError { self.playbackError = engine.failure }
+                if engine.isLoading != self.isLoadingNow { self.isLoadingNow = engine.isLoading }
                 self.progressTick += 1
-                if self.progressTick % 10 == 0, !self.isScrubbing {
+                if self.progressTick % 10 == 0 {
+                    self.currentTime = engine.currentTime
                     self.onProgress?(engine.currentTime)
                 }
             }
@@ -765,9 +758,9 @@ struct VideoPlayerView: View {
     }
 
     private func skip(by seconds: Double) {
-        guard engine != nil, duration > 0 else { return }
-        let target = min(max(0, currentTime + seconds), duration)
-        engine?.seek(toSeconds: target)
+        guard let engine, duration > 0 else { return }
+        let target = min(max(0, engine.currentTime + seconds), duration)
+        engine.seek(toSeconds: target)
         currentTime = target
     }
 
@@ -795,7 +788,7 @@ struct VideoPlayerView: View {
     }
 
     private func dismissPlayer() {
-        onProgress?(currentTime)
+        onProgress?(engine?.currentTime ?? currentTime)
         dismissAction()
     }
 
@@ -950,6 +943,68 @@ struct TrackSelectionSheet: View {
                 }
             }
         }
+    }
+}
+
+// MARK: - Seek row
+//
+// The seek row owns the 10 Hz clock itself: it subscribes to the
+// engine's revision publisher and keeps its own `currentTime`, so the
+// ticking slider re-renders this small view only — not the whole
+// player page. The parent only learns the time once a second (for
+// resume progress) and on seek.
+private struct PlayerSeekSection: View {
+    var engine: KSPlayerEngine
+    var duration: TimeInterval
+    var onSeek: (TimeInterval) -> Void
+    var onScrubBegan: () -> Void = {}
+    var onScrubEnded: () -> Void = {}
+
+    @State private var currentTime: TimeInterval = 0
+    @State private var buffered: TimeInterval = 0
+    @State private var isScrubbing = false
+    @State private var scrubValue: TimeInterval = 0
+    @State private var sink: AnyCancellable?
+
+    var body: some View {
+        Group {
+            if duration > 0 {
+                SeekBar(
+                    currentTime: currentTime,
+                    duration: duration,
+                    buffered: buffered,
+                    isScrubbing: isScrubbing,
+                    scrubValue: scrubValue,
+                    onScrubBegan: { value in
+                        isScrubbing = true
+                        scrubValue = value
+                        onScrubBegan()
+                    },
+                    onScrubChanged: { value in scrubValue = value },
+                    onScrubEnded: { value in
+                        isScrubbing = false
+                        onSeek(value)
+                        onScrubEnded()
+                    },
+                    onTap: { value in
+                        onSeek(value)
+                        onScrubEnded()
+                    }
+                )
+            }
+        }
+        .onAppear {
+            currentTime = engine.currentTime
+            buffered = engine.buffered
+            sink = engine.$revision
+                .receive(on: RunLoop.main)
+                .sink { [weak engine] _ in
+                    guard let engine else { return }
+                    currentTime = engine.currentTime
+                    buffered = engine.buffered
+                }
+        }
+        .onDisappear { sink = nil }
     }
 }
 
