@@ -28,7 +28,7 @@ struct ContentView: View {
             HomeView()
                 .tabItem { Label("首页", systemImage: "play.rectangle.fill") }
 
-            ShortDramaFeedView()
+            ShortDramaBrowserView()
                 .tabItem { Label("短剧", systemImage: "film.stack.fill") }
 
             VideoBrowserView()

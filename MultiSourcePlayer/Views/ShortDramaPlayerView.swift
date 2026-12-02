@@ -9,6 +9,172 @@
 import AVKit
 import SwiftUI
 
+// MARK: - Short drama browser (tab root)
+
+/// The short-drama tab's front page: a browsable grid of every drama
+/// from the installed short-drama plugins, with a plugin filter row
+/// on top. Tapping a drama opens the vertical feed for that title.
+///
+/// The tab used to open straight into a feed for the first title it
+/// could find — no list, no plugin picker, and every failure along
+/// the way (listing, detail, play-URL resolution) was swallowed, so
+/// the tab showed a spinner or a black page with no way to pick
+/// anything else.
+struct ShortDramaBrowserView: View {
+    @EnvironmentObject private var pluginManager: PluginManager
+    @EnvironmentObject private var mediaStore: MediaStore
+    @StateObject private var listing = ListingService()
+
+    @State private var selectedPluginId: String?
+    @State private var isLoading = false
+    @State private var loadError: String?
+    @State private var selectedMedia: MediaItem?
+    @State private var selectedPlugin: InstalledPlugin?
+    @State private var showingPlugins = false
+
+    private var shortDramaPlugins: [InstalledPlugin] {
+        pluginManager.enabledPlugins.filter { $0.manifest.kinds.contains(.shortDrama) }
+    }
+
+    private var visibleItems: [MediaItem] {
+        guard let selectedPluginId else { return listing.items }
+        return listing.items.filter { $0.pluginId == selectedPluginId }
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView(showsIndicators: false) {
+                VStack(alignment: .leading, spacing: DSLayout.sectionSpacing) {
+                    if !shortDramaPlugins.isEmpty {
+                        pluginPicker
+                    }
+
+                    if isLoading && listing.items.isEmpty {
+                        SkeletonPosterGridView(count: 6)
+                    } else if let loadError {
+                        EmptyStateView(
+                            icon: "exclamationmark.triangle",
+                            title: "加载失败",
+                            message: loadError,
+                            actionTitle: "重试"
+                        ) { Task { await load() } }
+                    } else if visibleItems.isEmpty {
+                        EmptyStateView(
+                            icon: "film.stack",
+                            title: shortDramaPlugins.isEmpty ? "还没有短剧" : "这个源没有内容",
+                            message: shortDramaPlugins.isEmpty
+                                ? "安装一个提供短剧的插件后，这里会出现内容。本应用不带任何演示视频。"
+                                : "已装的插件没有返回剧目，可能是插件需要登录或暂时不可用。",
+                            actionTitle: shortDramaPlugins.isEmpty ? "添加插件" : nil
+                        ) { showingPlugins = true }
+                    } else {
+                        dramaGrid
+                    }
+                }
+                .padding(.vertical, 10)
+                .padding(.bottom, 20)
+            }
+            .background { ScreenBackdrop() }
+            .navigationTitle("短剧")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { Task { await load() } } label: {
+                        Image(systemName: "arrow.clockwise")
+                    }
+                }
+            }
+            .task { await load() }
+            .navigationDestination(item: $selectedMedia) { media in
+                if let plugin = selectedPlugin {
+                    ShortDramaFeedView(media: media, plugin: plugin)
+                }
+            }
+            .sheet(isPresented: $showingPlugins) { PluginManagerView() }
+        }
+    }
+
+    private var pluginPicker: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                pluginChip(id: nil, name: "全部")
+                ForEach(shortDramaPlugins) { plugin in
+                    pluginChip(id: plugin.id, name: plugin.manifest.name)
+                }
+            }
+            .padding(.horizontal, DSLayout.gutter)
+        }
+    }
+
+    private func pluginChip(id: String?, name: String) -> some View {
+        let isOn = selectedPluginId == id
+        return Button { selectedPluginId = id } label: {
+            Text(name)
+                .font(.system(size: 13, weight: isOn ? .semibold : .regular))
+                .foregroundStyle(isOn ? Palette.onAccent : .primary)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .background {
+                    if isOn {
+                        Capsule().fill(Palette.accent)
+                    } else {
+                        Capsule()
+                            .fill(.ultraThinMaterial)
+                            .overlay(Capsule().strokeBorder(Palette.hairline, lineWidth: 0.6))
+                    }
+                }
+        }
+        .buttonStyle(LiftButtonStyle(scale: 0.94))
+    }
+
+    private var dramaGrid: some View {
+        LazyVGrid(columns: DSLayout.posterColumns, spacing: DSLayout.gridRowSpacing) {
+            ForEach(visibleItems) { item in
+                Button {
+                    selectedPlugin = shortDramaPlugins.first(where: { $0.id == item.pluginId })
+                    selectedMedia = item
+                } label: {
+                    PosterCardView(
+                        item: item,
+                        width: 110,
+                        height: 156,
+                        progress: mediaStore.progressFraction(for: item.id)
+                    )
+                }
+                .buttonStyle(LiftButtonStyle())
+            }
+        }
+        .padding(.horizontal, DSLayout.gutter)
+    }
+
+    /// Listing fans out to every plugin and each call is bounded, but
+    /// the chain as a whole is not; cap it at 30 s so a slow plugin
+    /// fails visibly with a retry instead of spinning forever.
+    private func load() async {
+        listing.bind(to: pluginManager)
+        isLoading = true
+        loadError = nil
+        defer { isLoading = false }
+        guard !shortDramaPlugins.isEmpty else { return }
+        var timedOut = false
+        let work = Task { await listing.load(kind: .shortDrama) }
+        let timer = Task {
+            try? await Task.sleep(nanoseconds: 30_000_000_000)
+            timedOut = true
+            work.cancel()
+        }
+        await work.value
+        timer.cancel()
+        if timedOut, listing.items.isEmpty {
+            loadError = "加载超时（30 秒），可能是某个插件的源太慢，点右上角刷新重试。"
+            return
+        }
+        if listing.items.isEmpty {
+            loadError = listing.lastError ?? "这些源没有返回内容，可能是插件需要登录或暂时不可用。"
+        }
+    }
+}
+
 // MARK: - Short drama feed (vertical swipe)
 
 /// Full-screen vertical feed: one episode per page, swipe up/down to
@@ -17,18 +183,24 @@ import SwiftUI
 /// on decoder start-up. Double-tap to like, tap the title for the
 /// episode list.
 struct ShortDramaFeedView: View {
+    let media: MediaItem
+    let plugin: InstalledPlugin
+
     @EnvironmentObject private var pluginManager: PluginManager
     @EnvironmentObject private var mediaStore: MediaStore
-    @StateObject private var listing = ListingService()
 
     @State private var episodes: [Episode] = []
     @State private var currentIndex = 0
     @State private var liked: Set<String> = []
     @State private var followed: Set<String> = []
     @State private var showingEpisodes = false
-    @State private var showingPlugins = false
-    @State private var selectedMedia: MediaItem?
     @State private var isLoading = false
+    @State private var loadError: String?
+    /// Episode ids whose play URL is being resolved right now.
+    @State private var resolvingEpisodeIds: Set<String> = []
+    /// Episode ids whose last play-URL resolution failed. The page
+    /// shows a retry for these instead of sitting on black.
+    @State private var failedPlayURLs: Set<String> = []
 
     /// Standby engine for the next episode, built while the current
     /// page plays. At most one is kept alive; it is handed to the page
@@ -53,11 +225,10 @@ struct ShortDramaFeedView: View {
     private let feedEpisodeLimit = 80
 
     var body: some View {
-        NavigationStack {
-            ZStack {
-                if episodes.isEmpty {
-                    emptyState
-                } else {
+        ZStack {
+            if episodes.isEmpty {
+                emptyState
+            } else {
                     TabView(selection: $currentIndex) {
                         ForEach(windowRange, id: \.self) { index in
                             ShortDramaPage(
@@ -79,7 +250,10 @@ struct ShortDramaFeedView: View {
                                     if currentIndex + 1 < episodes.count {
                                         currentIndex += 1
                                     }
-                                }
+                                },
+                                isResolving: resolvingEpisodeIds.contains(episodes[index].id),
+                                didFailResolve: failedPlayURLs.contains(episodes[index].id),
+                                onRetryPlay: { [index] in retryPlayURL(for: episodes[index].id) },
                             )
                             .id(episodes[index].id)
                             .tag(index)
@@ -89,90 +263,91 @@ struct ShortDramaFeedView: View {
                     .ignoresSafeArea()
                 }
             }
-            .navigationTitle("短剧")
-            .navigationBarTitleDisplayMode(.inline)
-            .onChange(of: currentIndex) { _, newValue in
-                resolveStreams(around: newValue)
-                schedulePreload(after: newValue)
-            }
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button { Task { await load() } } label: {
-                        Image(systemName: "arrow.clockwise")
-                    }
+        .navigationTitle(media.title)
+        .navigationBarTitleDisplayMode(.inline)
+        .onChange(of: currentIndex) { _, newValue in
+            resolveStreams(around: newValue)
+            schedulePreload(after: newValue)
+        }
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button { Task { await load() } } label: {
+                    Image(systemName: "arrow.clockwise")
                 }
             }
-            .sheet(isPresented: $showingEpisodes) {
-                EpisodeListSheet(episodes: episodes, currentIndex: $currentIndex)
-            }
-            .sheet(isPresented: $showingPlugins) { PluginManagerView() }
-            .task { await load() }
         }
+        .sheet(isPresented: $showingEpisodes) {
+            EpisodeListSheet(episodes: episodes, currentIndex: $currentIndex)
+        }
+        .task { await load() }
     }
 
     private var emptyState: some View {
         VStack(spacing: 12) {
             if isLoading {
                 ProgressView()
-                Text("正在加载短剧…").foregroundStyle(.secondary)
-            } else {
-                Image(systemName: "film.stack")
+                Text("正在加载选集…").foregroundStyle(.secondary)
+            } else if let loadError {
+                Image(systemName: "exclamationmark.triangle")
                     .font(.largeTitle)
                     .foregroundStyle(.secondary)
-                Text(listing.lastError ?? "还没有短剧")
+                Text(loadError)
                     .font(.headline)
                     .multilineTextAlignment(.center)
-                Text("安装一个提供短剧的插件后，这里会出现内容。\n本应用不带任何演示视频。")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-                Button("添加插件") { showingPlugins = true }
+                Button("重试") { Task { await load() } }
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(Palette.onAccent)
                     .padding(.horizontal, 18)
                     .padding(.vertical, 10)
                     .background(Palette.accent, in: Capsule())
                     .padding(.top, 6)
+            } else {
+                Image(systemName: "film.stack")
+                    .font(.largeTitle)
+                    .foregroundStyle(.secondary)
+                Text("这部剧还没有集数")
+                    .font(.headline)
+                    .multilineTextAlignment(.center)
+                Text("插件没有返回集数，可能是内容已下架或需要登录。")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
             }
         }
         .padding()
     }
 
-    /// Load short dramas from every enabled plugin, then take the first
-    /// title's episodes as the feed. (A production feed would interleave
-    /// titles; the episode-list sheet lets the user switch titles.)
+    /// Load this drama's episodes, then show them right away: the
+    /// stream URLs resolve in the background (see `resolveStreams`),
+    /// so a slow `play` no longer holds the whole feed behind a
+    /// spinner — the old code awaited the first three URLs one by one
+    /// before showing anything.
     @MainActor
     private func load() async {
-        listing.bind(to: pluginManager)
         isLoading = true
+        loadError = nil
         defer { isLoading = false }
-        await listing.load(kind: .shortDrama)
-        guard let first = listing.items.first,
-              let plugin = pluginManager.enabledPlugins.first(where: { $0.id == first.pluginId }) else {
-            episodes = []
-            return
-        }
-        selectedMedia = first
-        mediaStore.recordView(first)
-        var loaded = (try? await pluginManager.episodes(id: first.id, on: plugin)) ?? []
-        guard !loaded.isEmpty else {
-            episodes = []
-            return
-        }
-        if loaded.count > feedEpisodeLimit {
-            loaded = Array(loaded.prefix(feedEpisodeLimit))
-        }
-        // Plugins that only resolve a stream on `play` (i短剧 does) need
-        // the first pages prefetched, or the feed would open on black.
-        for index in loaded.indices.prefix(3) where loaded[index].playURL == nil {
-            if let url = try? await pluginManager.playURL(episodeId: loaded[index].id, on: plugin) {
-                loaded[index].playURL = url
+        mediaStore.recordView(media)
+        do {
+            var loaded = try await withTimeout(seconds: 30) {
+                try await pluginManager.episodes(id: media.id, on: plugin)
             }
+            guard !loaded.isEmpty else {
+                loadError = "这部剧没有返回集数，可能是插件需要登录或内容已下架。"
+                episodes = []
+                return
+            }
+            if loaded.count > feedEpisodeLimit {
+                loaded = Array(loaded.prefix(feedEpisodeLimit))
+            }
+            episodes = loaded
+            currentIndex = 0
+            resolveStreams(around: 0)
+            schedulePreload(after: 0)
+        } catch {
+            loadError = error.localizedDescription
+            episodes = []
         }
-        episodes = loaded
-        currentIndex = 0
-        resolveStreams(around: 0)
-        schedulePreload(after: 0)
     }
 
     /// Build the next episode's engine in the background once the
@@ -204,25 +379,37 @@ struct ShortDramaFeedView: View {
     }
 
     /// Resolve streams for the visible page and the next few, so swiping
-    /// up never lands on a page that is still without a URL.
+    /// up never lands on a page that is still without a URL. Failures
+    /// are recorded (not swallowed): the page shows a retry for them
+    /// instead of sitting on black.
     @MainActor
     private func resolveStreams(around index: Int) {
-        guard let media = selectedMedia,
-              !episodes.isEmpty,
-              episodes.indices.contains(index),
-              let plugin = pluginManager.enabledPlugins.first(where: { $0.id == media.pluginId }) else { return }
+        guard !episodes.isEmpty, episodes.indices.contains(index) else { return }
         let upper = min(index + 3, episodes.count - 1)
         guard index <= upper else { return }
         for position in index...upper where episodes[position].playURL == nil {
             let episodeId = episodes[position].id
+            guard !resolvingEpisodeIds.contains(episodeId) else { continue }
+            resolvingEpisodeIds.insert(episodeId)
             Task { @MainActor in
+                defer { resolvingEpisodeIds.remove(episodeId) }
                 guard !episodes.contains(where: { $0.id == episodeId && $0.playURL != nil }) else { return }
-                guard let url = try? await pluginManager.playURL(episodeId: episodeId, on: plugin) else { return }
+                guard let url = try? await pluginManager.playURL(episodeId: episodeId, on: plugin) else {
+                    failedPlayURLs.insert(episodeId)
+                    return
+                }
+                failedPlayURLs.remove(episodeId)
                 if let slot = episodes.firstIndex(where: { $0.id == episodeId }) {
                     episodes[slot].playURL = url
                 }
             }
         }
+    }
+
+    /// Retry one episode's play-URL resolution from the page's retry button.
+    private func retryPlayURL(for episodeId: String) {
+        failedPlayURLs.remove(episodeId)
+        resolveStreams(around: currentIndex)
     }
 }
 
@@ -241,6 +428,9 @@ struct ShortDramaPage: View {
     var onFollow: () -> Void
     var onShowEpisodes: () -> Void
     var onAdvance: (() -> Void)? = nil
+    var isResolving = false
+    var didFailResolve = false
+    var onRetryPlay: () -> Void = {}
 
     @State private var engine: KSPlayerEngine?
     @State private var showUI = true
@@ -258,6 +448,31 @@ struct ShortDramaPage: View {
                     .onAppear { if isActive { engine.play() } }
             } else {
                 Color.black
+                // A page with no engine yet is a black rectangle; say
+                // why, and offer a retry when resolution failed, instead
+                // of leaving the user on a bare black screen.
+                if isResolving {
+                    VStack(spacing: 10) {
+                        ProgressView().tint(.white)
+                        Text("正在取播放地址…")
+                            .font(.subheadline)
+                            .foregroundStyle(.white.opacity(0.8))
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if didFailResolve {
+                    VStack(spacing: 10) {
+                        Text("取不到播放地址")
+                            .font(.headline)
+                            .foregroundStyle(.white)
+                        Button("重试") { onRetryPlay() }
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(.black)
+                            .padding(.horizontal, 18)
+                            .padding(.vertical, 10)
+                            .background(.white, in: Capsule())
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
             }
 
             // Right-hand action rail.

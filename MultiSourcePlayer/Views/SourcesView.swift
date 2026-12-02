@@ -218,7 +218,7 @@ struct SourcesView: View {
                 Text(RecommendedYingXiaSource.url.absoluteString)
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                Text("映匣的 TVBox 配置：type-3 JS 视频源加直播源。JS 源会列在下方，但 App 还没有 JS 爬虫运行时，暂时不能播放；直播与音乐源也不支持。")
+                Text("映匣的 TVBox 配置：type-3 JS 视频源加直播源。JS 源会列在下方，已由 JS 爬虫运行时支持播放（B 站除外）；直播与音乐源还不支持。")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Button("一键导入") { Task { await importRecommendedYingXia() } }
@@ -504,7 +504,7 @@ struct SourcesView: View {
             }
             var summary = parts.joined(separator: "\n")
             if summary.isEmpty { summary = "没有新增源。" }
-            summary += "\n这些是 type-3 JS 源，App 还没有 JS 爬虫运行时，暂时不能播放。"
+            summary += "\n这些是 type-3 JS 源，已由 JS 爬虫运行时支持播放。"
             if result.liveCount > 0 {
                 summary += "另有 \(result.liveCount) 个直播源（自定义协议）未导入。"
             }

@@ -23,6 +23,25 @@ struct VideoBrowserView: View {
     @State private var selectedCategory = "all"
     @State private var sortOrder: HomeSortOrder = .newest
     @State private var tvBoxItems: [MediaItem] = []
+    /// Front-page titles per TVBox config id, filled in as each site
+    /// answers. The rail shows one source or the merge of all of them.
+    @State private var tvBoxBySource: [String: [MediaItem]] = [:]
+    /// Nil = 全部源. Tapping a source chip switches the rail to that
+    /// source's own front page (and, for JS sites, its categories).
+    @State private var selectedSourceId: String?
+    /// Categories of the selected JS source (`spider home` → class list).
+    @State private var sourceCategories: [SourceCategory] = []
+    @State private var selectedSourceCategory = "all"
+    /// Category pages per "configId/categoryId", so switching back
+    /// does not re-fetch.
+    @State private var categoryItems: [String: [MediaItem]] = [:]
+    /// True while any site's front page is still outstanding.
+    @State private var tvBoxLoading = false
+
+    private var selectedSourceName: String? {
+        guard let selectedSourceId else { return nil }
+        return tvBoxManager.configs.first(where: { $0.id == selectedSourceId })?.name
+    }
 
     private var filteredPluginItems: [MediaItem] {
         sortItems(listing.items)
@@ -41,8 +60,24 @@ struct VideoBrowserView: View {
         NavigationStack {
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: DSLayout.sectionSpacing) {
+                    if !tvBoxManager.configs.isEmpty {
+                        sourcePicker
+                    }
+
+                    if selectedSourceId != nil, !sourceCategories.isEmpty {
+                        sourceCategoryPicker
+                    }
+
                     if !tvBoxItems.isEmpty {
                         tvBoxRail
+                    } else if tvBoxLoading {
+                        HStack(spacing: 10) {
+                            ProgressView().controlSize(.small)
+                            Text("正在加载 TVBox 源…")
+                                .font(.system(size: 13))
+                                .foregroundStyle(.secondary)
+                        }
+                        .padding(.horizontal, DSLayout.gutter)
                     }
 
                     if !categories.isEmpty {
@@ -83,7 +118,7 @@ struct VideoBrowserView: View {
     /// Titles pulled straight from the user's TVBox cinema sites, newest first.
     private var tvBoxRail: some View {
         VStack(alignment: .leading, spacing: DSLayout.headerSpacing) {
-            SectionHeaderView(title: "TVBox 最新")
+            SectionHeaderView(title: selectedSourceName.map { "\($0) 最新" } ?? "TVBox 最新")
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: DSLayout.cardSpacing) {
                     ForEach(tvBoxItems) { item in
@@ -101,6 +136,140 @@ struct VideoBrowserView: View {
                 .padding(.horizontal, DSLayout.gutter)
             }
         }
+    }
+
+    /// Source chips: 全部 plus one chip per enabled TVBox config
+    /// (the 4 imported JS sites and any CMS source). Before this the
+    /// rail merged every site into one anonymous "TVBox 最新" list
+    /// with no way to look at one source alone.
+    private var sourcePicker: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                sourceChip(id: nil, name: "全部")
+                ForEach(tvBoxManager.configs.filter(\.isEnabled)) { config in
+                    sourceChip(id: config.id, name: config.name)
+                }
+            }
+            .padding(.horizontal, DSLayout.gutter)
+        }
+    }
+
+    private func sourceChip(id: String?, name: String) -> some View {
+        let isOn = selectedSourceId == id
+        return Button {
+            selectSource(id)
+        } label: {
+            Text(name)
+                .font(.system(size: 13, weight: isOn ? .semibold : .regular))
+                .foregroundStyle(isOn ? Palette.onAccent : .primary)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .background {
+                    if isOn {
+                        Capsule().fill(Palette.accent)
+                    } else {
+                        Capsule()
+                            .fill(.ultraThinMaterial)
+                            .overlay(Capsule().strokeBorder(Palette.hairline, lineWidth: 0.6))
+                    }
+                }
+        }
+        .buttonStyle(LiftButtonStyle(scale: 0.94))
+    }
+
+    /// Categories of the selected JS source, from its spider `home`.
+    private var sourceCategoryPicker: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                sourceCategoryChip(id: "all", name: "全部")
+                ForEach(sourceCategories) { category in
+                    sourceCategoryChip(id: category.id, name: category.name)
+                }
+            }
+            .padding(.horizontal, DSLayout.gutter)
+        }
+    }
+
+    private func sourceCategoryChip(id: String, name: String) -> some View {
+        let isOn = selectedSourceCategory == id
+        return Button {
+            selectSourceCategory(id)
+        } label: {
+            Text(name)
+                .font(.system(size: 13, weight: isOn ? .semibold : .regular))
+                .foregroundStyle(isOn ? Palette.onAccent : .primary)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .background {
+                    if isOn {
+                        Capsule().fill(Palette.accent)
+                    } else {
+                        Capsule()
+                            .fill(.ultraThinMaterial)
+                            .overlay(Capsule().strokeBorder(Palette.hairline, lineWidth: 0.6))
+                    }
+                }
+        }
+        .buttonStyle(LiftButtonStyle(scale: 0.94))
+    }
+
+    private func selectSource(_ id: String?) {
+        selectedSourceId = id
+        selectedSourceCategory = "all"
+        sourceCategories = []
+        refreshDisplayedTVBoxItems()
+        guard let id,
+              let config = tvBoxManager.configs.first(where: { $0.id == id }),
+              config.kind == .js else { return }
+        Task {
+            sourceCategories = await TVBoxSpiderClient.shared.categories(config: config)
+        }
+    }
+
+    private func selectSourceCategory(_ id: String) {
+        selectedSourceCategory = id
+        if id == "all" {
+            refreshDisplayedTVBoxItems()
+            return
+        }
+        guard let sourceId = selectedSourceId,
+              let config = tvBoxManager.configs.first(where: { $0.id == sourceId }) else { return }
+        let key = "\(sourceId)/\(id)"
+        if let cached = categoryItems[key] {
+            tvBoxItems = cached
+            return
+        }
+        Task {
+            let items: [MediaItem]
+            if config.kind == .js {
+                items = await TVBoxSpiderClient.shared.category(config: config, id: id)
+            } else {
+                items = []
+            }
+            categoryItems[key] = items
+            if selectedSourceId == sourceId, selectedSourceCategory == id {
+                tvBoxItems = items
+            }
+        }
+    }
+
+    /// Recompute the rail from the per-source cache and the current
+    /// source/category selection.
+    private func refreshDisplayedTVBoxItems() {
+        if let selectedSourceId {
+            if selectedSourceCategory == "all" {
+                tvBoxItems = tvBoxBySource[selectedSourceId] ?? []
+            } else {
+                tvBoxItems = categoryItems["\(selectedSourceId)/\(selectedSourceCategory)"] ?? []
+            }
+            return
+        }
+        var merged: [MediaItem] = []
+        for config in tvBoxManager.configs where config.isEnabled {
+            merged += tvBoxBySource[config.id] ?? []
+        }
+        var seen = Set<String>()
+        tvBoxItems = merged.filter { seen.insert($0.pluginId + "/" + $0.id).inserted }
     }
 
     private var pluginWall: some View {
@@ -180,21 +349,49 @@ struct VideoBrowserView: View {
             all.append(contentsOf: (try? await pluginManager.categories(on: plugin)) ?? [])
         }
         categories = all
+        await loadTVBoxLatest()
+    }
 
-        // TVBox cinema sites: ask each enabled site for its front page so
-        // the wall has content without needing a search first. JS sites
-        // (kind != .cms) have no MacCMS API; their spider runtime
-        // answers `homeVod` instead.
-        var latest: [MediaItem] = []
-        for config in tvBoxManager.configs.filter({ $0.isEnabled && $0.kind == .cms }).prefix(4) {
-            let site = TVBoxSite(name: config.name, api: config.apiURL, searchable: true, ext: config.ext)
-            latest += await TVBoxCMSClient.latest(site: site, configId: config.id, limit: 12)
+    /// Ask every enabled TVBox site for its front page, in parallel,
+    /// and show each site's titles as soon as they arrive. The old
+    /// code awaited the sites one by one — a cold spider takes up to
+    /// 80 s (fetch the script, init, then `homeVod`) — so one slow
+    /// site stalled the whole rail. The whole pass is capped at 30 s;
+    /// whatever has not answered by then simply stays out until the
+    /// user refreshes, and the rail keeps what did arrive.
+    private func loadTVBoxLatest() async {
+        let configs = tvBoxManager.configs.filter(\.isEnabled)
+        guard !configs.isEmpty else { return }
+        tvBoxLoading = true
+        defer { tvBoxLoading = false }
+        do {
+            try await withTimeout(seconds: 30) {
+                await withTaskGroup(of: (String, [MediaItem]).self) { group in
+                    for config in configs {
+                        group.addTask {
+                            let items: [MediaItem]
+                            switch config.kind {
+                            case .cms:
+                                let site = TVBoxSite(name: config.name, api: config.apiURL, searchable: true, ext: config.ext)
+                                items = await TVBoxCMSClient.latest(site: site, configId: config.id, limit: 12)
+                            case .js:
+                                items = await TVBoxSpiderClient.shared.latest(config: config, limit: 12)
+                            case .t4, .python:
+                                items = []
+                            }
+                            return (config.id, items)
+                        }
+                    }
+                    for await (configId, items) in group {
+                        tvBoxBySource[configId] = items
+                        refreshDisplayedTVBoxItems()
+                    }
+                }
+            }
+        } catch {
+            // Timeout: keep whatever arrived; the rail shows it.
         }
-        for config in tvBoxManager.configs.filter({ $0.isEnabled && $0.kind == .js }).prefix(4) {
-            latest += await TVBoxSpiderClient.shared.latest(config: config, limit: 12)
-        }
-        var seen = Set<String>()
-        tvBoxItems = latest.filter { seen.insert($0.pluginId + "/" + $0.id).inserted }
+        refreshDisplayedTVBoxItems()
     }
 }
 
@@ -213,12 +410,20 @@ struct VideoDetailView: View {
     @State private var episodes: [Episode] = []
     @State private var playing: Episode?
     @State private var playingOfflineURL: URL?
+    /// Headers resolved per episode id (Referer/UA from a spider
+    /// `play` answer), so the play button, the first-episode
+    /// prefetch and the in-player episode switch share them.
+    @State private var playHeadersByEpisode: [String: [String: String]] = [:]
     @State private var errorMessage: String?
     @State private var showingSourcePicker = false
     @State private var pickedSource: MediaItem?
     /// Episode id whose play URL is being resolved right now, so the
     /// cell can show a spinner instead of silently doing nothing.
     @State private var resolvingEpisodeId: String?
+    /// True while the episode list itself is still loading. The detail
+    /// page used to show nothing at all in this window — no spinner,
+    /// no text — so a slow source looked like a dead page.
+    @State private var isLoadingEpisodes = false
 
     private var ratingBinding: Binding<Int> {
         Binding(
@@ -269,6 +474,7 @@ struct VideoDetailView: View {
                     VideoPlayerView(
                         url: url,
                         title: episode.title,
+                        headers: playHeadersByEpisode[episode.id] ?? [:],
                         startAt: mediaStore.progress(for: item.id)?.episodeId == episode.id
                             ? (mediaStore.progress(for: item.id)?.position ?? 0) : 0,
                         onProgress: { position in
@@ -477,6 +683,14 @@ struct VideoDetailView: View {
 
     private var episodeSection: some View {
         VStack(alignment: .leading, spacing: 10) {
+            if isLoadingEpisodes && episodes.isEmpty {
+                HStack(spacing: 10) {
+                    ProgressView().controlSize(.small)
+                    Text("正在加载选集…")
+                        .font(.system(size: 13))
+                        .foregroundStyle(.secondary)
+                }
+            }
             if !episodes.isEmpty {
                 Text("选集")
                     .font(.system(size: 17, weight: .semibold))
@@ -615,10 +829,23 @@ struct VideoDetailView: View {
             resolvingEpisodeId = episode.id
             Task {
                 defer { resolvingEpisodeId = nil }
-                switch await TVBoxSpiderClient.shared.resolvePlay(config: config, episode: episode) {
-                case .direct(let url):
+                // Spider `play` chains several requests and may run up
+                // to 60 s; the cell already spins, but without a cap
+                // here a stalled resolve never fails visibly.
+                let resolution: TVBoxSpiderClient.PlayResolution
+                do {
+                    resolution = try await withTimeout(seconds: 45) {
+                        await TVBoxSpiderClient.shared.resolvePlay(config: config, episode: episode)
+                    }
+                } catch {
+                    errorMessage = "取播放地址超时（45 秒），请重试或换个源试试。"
+                    return
+                }
+                switch resolution {
+                case .direct(let url, let headers):
                     var resolved = episode
                     resolved.playURL = url
+                    playHeadersByEpisode[episode.id] = headers
                     if let slot = episodes.firstIndex(where: { $0.id == episode.id }) {
                         episodes[slot].playURL = url
                     }
@@ -668,6 +895,8 @@ struct VideoDetailView: View {
     }
 
     private func loadEpisodes() async {
+        isLoadingEpisodes = true
+        defer { isLoadingEpisodes = false }
         // TVBox items are addressed as `tvbox:<configId>`; the site id
         // is the MediaItem id, so detail is one MacCMS call.
         if item.pluginId.hasPrefix("tvbox:") {
@@ -681,7 +910,17 @@ struct VideoDetailView: View {
                 return
             }
             if config.kind == .js {
-                episodes = await TVBoxSpiderClient.shared.episodes(config: config, item: item)
+                // Cold spider + `detail` can run past a minute; cap the
+                // whole wait so the page fails visibly instead of
+                // showing an empty episode list forever.
+                do {
+                    episodes = try await withTimeout(seconds: 45) {
+                        await TVBoxSpiderClient.shared.episodes(config: config, item: item)
+                    }
+                } catch {
+                    errorMessage = "加载选集超时（45 秒），请点右上角刷新重试。"
+                    return
+                }
                 if episodes.isEmpty {
                     errorMessage = "该源没有返回可播放的集数（可能是需要登录或内容已下架）。"
                 } else {
@@ -690,7 +929,14 @@ struct VideoDetailView: View {
                 return
             }
             let site = TVBoxSite(name: config.name, api: config.apiURL, searchable: true, ext: config.ext)
-            episodes = await TVBoxCMSClient.episodes(site: site, vodId: item.id, configId: configId)
+            do {
+                episodes = try await withTimeout(seconds: 30) {
+                    await TVBoxCMSClient.episodes(site: site, vodId: item.id, configId: configId)
+                }
+            } catch {
+                errorMessage = "加载选集超时，请重试。"
+                return
+            }
             if episodes.isEmpty {
                 errorMessage = "该源没有返回可直接播放的地址（可能是需要解析器的线路）。"
             }
@@ -701,7 +947,9 @@ struct VideoDetailView: View {
             return
         }
         do {
-            episodes = try await pluginManager.episodes(id: item.id, on: plugin)
+            episodes = try await withTimeout(seconds: 45) {
+                try await pluginManager.episodes(id: item.id, on: plugin)
+            }
             // Warm up the first episode's stream address while the user
             // is still reading, so tapping Play starts at once instead
             // of waiting on a plugin call.
@@ -728,7 +976,8 @@ struct VideoDetailView: View {
     /// URL stays nil and the reason is shown when the user taps it.
     private func prefetchFirstJSPlayURL(config: TVBoxConfig) async {
         guard let first = episodes.first, first.playURL == nil else { return }
-        guard case .direct(let url) = await TVBoxSpiderClient.shared.resolvePlay(config: config, episode: first) else { return }
+        guard case .direct(let url, let headers) = await TVBoxSpiderClient.shared.resolvePlay(config: config, episode: first) else { return }
+        playHeadersByEpisode[first.id] = headers
         if let slot = episodes.firstIndex(where: { $0.id == first.id }) {
             episodes[slot].playURL = url
         }

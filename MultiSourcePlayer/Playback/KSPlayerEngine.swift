@@ -47,13 +47,27 @@ final class KSPlayerEngine: NSObject, ObservableObject {
     /// Called once when the item plays through to the end.
     var endHandler: (() -> Void)?
 
+    /// Watchdog for a player that never produces a frame or an error:
+    /// some stream addresses stall in `.preparing`/`.buffering` forever
+    /// (server accepts the connection but never sends data, or the
+    /// address needs headers the request did not carry). Without this
+    /// the player screen spins forever with no error and no retry.
+    /// Fires once, 25 s after init, unless the first frame arrived
+    /// (`.bufferFinished`) or the engine was shut down first.
+    private var watchdogTask: Task<Void, Never>?
+
     /// Suppresses the 0.1 s clock while the seek bar owns the position.
     private var scrubbing = false
     /// Fill/fit survives KSPlayer swapping its player implementation, which
     /// resets `contentMode` back to fit.
     private var desiredFills = false
 
-    init(url: URL, startAt: TimeInterval = 0, autoPlay: Bool = true) {
+    /// - Parameters:
+    ///   - headers: request headers the stream needs (e.g. the Referer /
+    ///     User-Agent a spider's `play` returns). Referer and User-Agent
+    ///     go through KSOptions' own setters; anything else is sent as
+    ///     FFmpeg's `headers` option. Empty by default.
+    init(url: URL, startAt: TimeInterval = 0, autoPlay: Bool = true, headers: [String: String] = [:]) {
         // 映匣 plays through KSMEPlayer (FFmpeg + VideoToolbox + Metal). Make that
         // the first choice and leave KSAVPlayer as the fallback so a stream the
         // FFmpeg path cannot open still plays.
@@ -73,6 +87,16 @@ final class KSPlayerEngine: NSObject, ObservableObject {
         options.startPlayTime = max(0, startAt)
         options.autoSelectEmbedSubtitle = true
         options.formatContextOptions["rw_timeout"] = 20_000_000
+        if let referer = headers["Referer"] ?? headers["referer"] { options.referer = referer }
+        if let userAgent = headers["User-Agent"] ?? headers["user-agent"] { options.userAgent = userAgent }
+        let extra = headers.filter {
+            $0.key.lowercased() != "referer" && $0.key.lowercased() != "user-agent"
+        }
+        if !extra.isEmpty {
+            options.formatContextOptions["headers"] = extra
+                .map { "\($0.key): \($0.value)" }
+                .joined(separator: "\r\n")
+        }
         self.options = options
         self.url = url
         self.layer = KSPlayerLayer(url: url, isAutoPlay: false, options: options, delegate: nil)
@@ -81,6 +105,37 @@ final class KSPlayerEngine: NSObject, ObservableObject {
         layer.player.contentMode = .scaleAspectFit
         layer.player.playbackVolume = 1.0
         if autoPlay { play() }
+        armWatchdog()
+    }
+
+    /// Arm (or re-arm, after a retry) the 25 s stall watchdog: if the
+    /// player still hasn't produced a frame or an error by then, the
+    /// screen would otherwise spin forever with no way out.
+    private func armWatchdog() {
+        watchdogTask?.cancel()
+        watchdogTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 25_000_000_000)
+            guard let self, !Task.isCancelled else { return }
+            guard isLoading, failure == nil, !didReachEnd else { return }
+            failure = "加载超时：这个地址一直没有出画面，请检查网络或换个源试试。"
+            isLoading = false
+            layer.stop()
+            bump()
+        }
+    }
+
+    /// Clear a recorded failure (watchdog timeout or decode error) so
+    /// the same URL can be tried again. `play()` refuses to start
+    /// while `failure` is set, so the view's retry button needs this;
+    /// the watchdog is re-armed so a second stall also fails visibly.
+    func retryAfterFailure() {
+        failure = nil
+        isLoading = true
+        didReachEnd = false
+        bump()
+        armWatchdog()
+        layer.seek(time: 0, autoPlay: true) { _ in }
+        play()
     }
 
     // MARK: Transport
@@ -158,6 +213,8 @@ final class KSPlayerEngine: NSObject, ObservableObject {
 
     func shutdown() {
         endHandler = nil
+        watchdogTask?.cancel()
+        watchdogTask = nil
         layer.stop()
         layer.delegate = nil
         bump()
@@ -185,6 +242,9 @@ extension KSPlayerEngine: KSPlayerLayerDelegate {
             isPlaying = true
             naturalSize = layer.player.naturalSize
             isFFmpegBacked = layer.player is KSMEPlayer
+            // First frame arrived: the stall watchdog has done its job.
+            watchdogTask?.cancel()
+            watchdogTask = nil
         case .paused:
             isLoading = false
             isPlaying = false

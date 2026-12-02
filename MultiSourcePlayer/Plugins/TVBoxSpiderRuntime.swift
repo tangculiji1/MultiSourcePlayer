@@ -1027,7 +1027,12 @@ actor TVBoxSpiderClient {
     }
 
     enum PlayResolution {
-        case direct(URL)
+        /// A direct stream URL, plus the request headers the spider's
+        /// `play` answer says to send with it (Referer / User-Agent).
+        /// They used to be dropped here, and some CDNs stall or 403 a
+        /// headerless request — which the player then showed as endless
+        /// buffering. `KSPlayerEngine` sends them via KSOptions.
+        case direct(URL, headers: [String: String])
         case unsupported(String)
         case unavailable
     }
@@ -1059,6 +1064,14 @@ actor TVBoxSpiderClient {
     func search(config: TVBoxConfig, query: String) async -> [MediaItem] {
         guard let runtime = try? await runtime(for: config),
               let result = try? await runtime.callJSON("search", arguments: [query, false, 1]) as? [String: Any] else {
+            return []
+        }
+        return mediaItems(from: result, configId: config.id)
+    }
+
+    func category(config: TVBoxConfig, id: String, page: Int = 1) async -> [MediaItem] {
+        guard let runtime = try? await runtime(for: config),
+              let result = try? await runtime.callJSON("category", arguments: [id, page]) as? [String: Any] else {
             return []
         }
         return mediaItems(from: result, configId: config.id)
@@ -1137,12 +1150,12 @@ actor TVBoxSpiderClient {
 
     // MARK: Play resolution
 
-    /// Resolve one detail episode to a direct stream URL. The
-    /// returned `header` (Referer/UA) is deliberately ignored:
-    /// Hongguo/Xifan/Hema play fine without it in practice, and
-    /// `KSPlayerEngine` has no way to send custom headers today.
+    /// Resolve one detail episode to a direct stream URL, keeping the
+    /// `header` the spider's `play` answer carries (Referer / UA):
+    /// the player sends it with the request. Bilibili is unchanged —
+    /// a `dash` object or a bare `.m4s` still comes back unsupported.
     func resolvePlay(config: TVBoxConfig, episode: Episode) async -> PlayResolution {
-        if let url = episode.playURL { return .direct(url) }
+        if let url = episode.playURL { return .direct(url, headers: [:]) }
         guard let address = playAddresses[episode.id], address.configId == config.id else {
             return .unavailable
         }
@@ -1161,7 +1174,13 @@ actor TVBoxSpiderClient {
         if url.pathExtension.lowercased() == "m4s" {
             return .unsupported("这集只给了 .m4s 分段地址，没有可直接播的完整文件，当前播放器还不支持。")
         }
-        return .direct(url)
+        var headers: [String: String] = [:]
+        if let raw = result["header"] as? [String: Any] {
+            for (key, value) in raw {
+                if let text = value as? String, !text.isEmpty { headers[key] = text }
+            }
+        }
+        return .direct(url, headers: headers)
     }
 
     // MARK: Mapping (TVBox vod dict → MediaItem)

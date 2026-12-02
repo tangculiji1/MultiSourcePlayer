@@ -97,6 +97,9 @@ enum PlayerPanelKind: String, Identifiable, CaseIterable {
 struct VideoPlayerView: View {
     var url: URL
     var title: String
+    /// Request headers the stream needs (Referer / User-Agent from a
+    /// spider's `play` answer). Passed through to the engine.
+    var headers: [String: String] = [:]
     var startAt: TimeInterval = 0
     var onProgress: ((TimeInterval) -> Void)? = nil
     var onEnded: (() -> Void)? = nil
@@ -705,7 +708,7 @@ struct VideoPlayerView: View {
 
     private func setUpPlayer() {
         guard engine == nil else { return }
-        let engine = KSPlayerEngine(url: url, startAt: startAt, autoPlay: false)
+        let engine = KSPlayerEngine(url: url, startAt: startAt, autoPlay: false, headers: headers)
         self.engine = engine
         engine.setFills(fillsScreen || settings.preferences.aspectMode == .fill)
         engine.rate = Float(speed)
@@ -781,8 +784,10 @@ struct VideoPlayerView: View {
     private func retry() {
         playbackError = nil
         guard let engine else { return }
-        engine.seek(toSeconds: 0)
-        engine.play()
+        // Clears the engine's recorded failure (watchdog timeout or
+        // decode error) — plain `play()` refuses to start while one
+        // is set — and re-arms the stall watchdog.
+        engine.retryAfterFailure()
         isPlaying = true
         scheduleHide()
     }

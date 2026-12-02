@@ -49,14 +49,48 @@ protocol PluginRuntime: AnyObject {
 enum PluginLimits {
     /// Maximum plugin source size (2 MiB). Bigger bundles are rejected at install.
     static let maxSourceBytes = 2 * 1024 * 1024
-    /// Maximum time for a single plugin call.
-    static let callTimeout: TimeInterval = 10
+    /// Maximum time for a single plugin call. i短剧 calls chain several
+    /// sequential signed HTTP requests (device register, then the API);
+    /// Node-measured on a fast network: home 3.3 s, detail 3.0 s,
+    /// play 2.6 s — on a mobile network a 10 s budget timed out
+    /// calls that would have succeeded, which the UI then showed as
+    /// endless loading. 20 s gives them room; callers must still show
+    /// progress and a retry instead of spinning forever.
+    static let callTimeout: TimeInterval = 20
     /// Maximum size of one plugin response (1 MiB of JSON).
     static let maxResponseBytes = 1 * 1024 * 1024
     /// Maximum number of host-bridged fetches per plugin call.
     static let maxFetchesPerCall = 8
     /// Maximum bytes a single bridged fetch may return (8 MiB).
     static let maxFetchBytes = 8 * 1024 * 1024
+}
+
+// MARK: - Bounded waits
+
+/// Run `operation` with a hard wall-clock deadline. The operation is
+/// cancelled when the deadline passes, and the caller gets a catchable
+/// `PluginError.callTimedOut` instead of a spinner that never stops.
+///
+/// Plugin and spider calls already have their own deadlines, but a
+/// view often chains several of them (list, then detail, then play)
+/// — each one bounded does not bound the chain. Views race the whole
+/// chain through here so a slow source fails visibly with a retry
+/// instead of loading forever.
+@MainActor
+func withTimeout<T>(seconds: TimeInterval, operation: @escaping () async throws -> T) async throws -> T {
+    let work = Task { try await operation() }
+    let timer = Task {
+        try await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+        work.cancel()
+    }
+    do {
+        let value = try await work.value
+        timer.cancel()
+        return value
+    } catch is CancellationError {
+        timer.cancel()
+        throw PluginError.callTimedOut("操作超过 \(Int(seconds)) 秒未完成")
+    }
 }
 
 // MARK: - JSON safety
