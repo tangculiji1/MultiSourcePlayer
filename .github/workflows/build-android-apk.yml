@@ -36,6 +36,13 @@ jobs:
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          # setup-android defaults to `packages: 'tools platform-tools'`,
+          # but the legacy `tools` package no longer exists in the SDK
+          # repository, so `sdkmanager tools` fails with exit code 1.
+          # Skip its package install; the next step installs the packages
+          # we actually need via sdkmanager.
+          packages: ''
 
       - name: Install Android SDK packages
         run: |
