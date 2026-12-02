@@ -204,8 +204,13 @@ struct SectionHeaderView: View {
 /// failure so the caller can fall back to its gradient.
 struct CachedPosterImageView<Content: View, Placeholder: View>: View {
     var url: URL
-    var content: (UIImage?) -> Content
-    var placeholder: () -> Placeholder
+    /// @ViewBuilder: callers branch on the image (e.g. a resizable
+    /// `Image` on success, a gradient fallback on failure), and the
+    /// two branches are different concrete view types. Without the
+    /// result builder the compiler cannot unify them into one
+    /// `Content` — that was the Archive failure of build #44.
+    @ViewBuilder var content: (UIImage?) -> Content
+    @ViewBuilder var placeholder: () -> Placeholder
 
     @State private var image: UIImage?
     @State private var loaded = false

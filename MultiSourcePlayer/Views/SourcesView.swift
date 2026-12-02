@@ -12,6 +12,11 @@ import UniformTypeIdentifiers
 // Each `sites` entry of type 0/1 becomes one MacCMS source, so a single
 // shared config usually lands 20+ sites at once.
 //
+// A "推荐源" card suggests the YingXia TVBox config: one tap imports
+// its type-3 JS sites as `.js` configs (listed, not playable yet —
+// the app has no JS crawler runtime), and reports the live/music
+// parts it cannot import.
+//
 // "从剪贴板粘贴" is the front door: it reads the clipboard once (only
 // on tap — never on appear) and `SmartPaste` routes the content — a
 // TVBox config or a subscription link imports here, anything else gets
@@ -38,6 +43,7 @@ struct SourcesView: View {
         NavigationStack {
             List {
                 importSection
+                recommendedSection
                 tvBoxSection
                 pluginSection
                 toolsSection
@@ -103,7 +109,7 @@ struct SourcesView: View {
         } header: {
             Text("导入源")
         } footer: {
-            Text("支持整份 TVBox 配置（sites 数组）、只含 url 的简表、base64 分享文本，或单个 MacCMS 接口地址。只取 type 为 0 / 1 的影视站点，重复的接口会自动跳过。链接支持一次粘贴多行，每行一个地址。")
+            Text("支持整份 TVBox 配置（sites 数组）、只含 url 的简表、base64 分享文本，或单个 MacCMS 接口地址。type 为 0 / 1 的影视站点可直接播放；type-3 JS 站点会列出来但暂不支持播放。重复的接口会自动跳过。链接支持一次粘贴多行，每行一个地址。")
         }
     }
 
@@ -198,6 +204,37 @@ struct SourcesView: View {
         }
     }
 
+    // MARK: - Recommended source
+
+    /// One-tap import of the YingXia TVBox config. Only its URL is
+    /// stored in the app; the document is fetched fresh on every tap,
+    /// so it follows the publisher, and no remote JS is ever
+    /// downloaded or bundled.
+    private var recommendedSection: some View {
+        Section {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(RecommendedYingXiaSource.name)
+                    .font(.headline)
+                Text(RecommendedYingXiaSource.url.absoluteString)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Text("映匣的 TVBox 配置：type-3 JS 视频源加直播源。JS 源会列在下方，但 App 还没有 JS 爬虫运行时，暂时不能播放；直播与音乐源也不支持。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Button("一键导入") { Task { await importRecommendedYingXia() } }
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Palette.onAccent)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 9)
+                    .background(Palette.accent, in: Capsule())
+                    .padding(.top, 4)
+            }
+            .padding(.vertical, 4)
+        } header: {
+            Text("推荐源")
+        }
+    }
+
     // MARK: - Sections
 
     private var tvBoxSection: some View {
@@ -229,6 +266,11 @@ struct SourcesView: View {
                         Text("延迟 \(latencyText(config.lastLatencyMs))")
                             .font(.caption2)
                             .foregroundStyle(.secondary)
+                        if config.kind != .cms {
+                            Text("\(config.kind.displayName)源 · 暂不支持播放")
+                                .font(.caption2)
+                                .foregroundStyle(Palette.amber)
+                        }
                     }
                     Spacer(minLength: 6)
                     Toggle("", isOn: Binding(
@@ -254,7 +296,7 @@ struct SourcesView: View {
         } header: {
             Text("TVBox 源（\(tvBoxManager.configs.count)）")
         } footer: {
-            Text("左滑可以删除单个源。导入的站点会在「视频」页的 TVBox 最新、以及全局搜索里出现。")
+            Text("左滑可以删除单个源。MacCMS 源会在「视频」页的 TVBox 最新、以及全局搜索里出现；JS 源只作列表展示，暂不支持播放。")
         }
     }
 
@@ -430,6 +472,46 @@ struct SourcesView: View {
             message = summary
             messageIsError = addedTotal == 0 && !failures.isEmpty
             isWorking = false
+        }
+    }
+
+    /// Fetch the recommended YingXia config and import its JS sites.
+    /// The summary names what landed and what did not, so the user
+    /// sees the gap instead of a silent partial import.
+    @MainActor
+    private func importRecommendedYingXia() async {
+        let url = RecommendedYingXiaSource.url
+        guard await SmartPaste.reachable(url) else {
+            message = "连不上推荐源地址，请检查网络后再试。"
+            messageIsError = true
+            return
+        }
+        isWorking = true
+        defer { isWorking = false }
+        do {
+            let result = try await tvBoxManager.importYingXiaConfig(from: url)
+            sourceManager.refresh(pluginManager: pluginManager, tvBoxManager: tvBoxManager)
+            var parts: [String] = []
+            if !result.addedJSSites.isEmpty {
+                parts.append("已导入 \(result.addedJSSites.count) 个 JS 源（\(result.addedJSSites.joined(separator: "、"))）")
+            }
+            if !result.skippedJSSites.isEmpty {
+                parts.append("已存在 \(result.skippedJSSites.count) 个（\(result.skippedJSSites.joined(separator: "、"))）")
+            }
+            var summary = parts.joined(separator: "\n")
+            if summary.isEmpty { summary = "没有新增源。" }
+            summary += "\n这些是 type-3 JS 源，App 还没有 JS 爬虫运行时，暂时不能播放。"
+            if result.liveCount > 0 {
+                summary += "另有 \(result.liveCount) 个直播源（自定义协议）未导入。"
+            }
+            if result.hasMusic {
+                summary += "音乐源未导入。"
+            }
+            message = summary
+            messageIsError = false
+        } catch {
+            message = "导入失败：\(error.localizedDescription)"
+            messageIsError = true
         }
     }
 

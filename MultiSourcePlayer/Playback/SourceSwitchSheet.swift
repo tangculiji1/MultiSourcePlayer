@@ -142,8 +142,9 @@ struct SourceSwitchSheet: View {
             ))
         }
 
-        // 2) TVBox / MacCMS sites.
-        for config in tvBoxManager.configs where config.isEnabled {
+        // 2) TVBox / MacCMS sites. JS sites are skipped: they have no
+        // MacCMS API to search.
+        for config in tvBoxManager.configs where config.isEnabled && config.kind == .cms {
             let site = TVBoxSite(name: config.name, api: config.apiURL, searchable: true, ext: config.ext)
             let hits = await TVBoxCMSClient.search(site: site, query: query, configId: config.id)
             guard let hit = Self.bestMatch(in: hits, query: query) else { continue }

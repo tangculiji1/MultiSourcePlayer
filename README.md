@@ -55,10 +55,10 @@ Plugin authors must respect copyright and each site's terms of use. Do not write
 ### 导入插件 / 订阅 / 直播源
 
 - **单个插件**：最顺的是「我的 → 插件管理 → 添加 → 从剪贴板粘贴」——复制一个 `.js` 插件链接后点它，应用会自动识别并安装，安装前先做 HEAD 连通性检查，装过同 id 的插件会报「已更新」而不是重复装。也可以「从文件安装」（可多选，每个 `.js` 文件的同名 `.json` 清单要放在旁边）或「从 URL 安装」。
-- **i短剧插件订阅**：插件管理 →「订阅导入 → i短剧插件订阅」，填 `…/subscription.json` 订阅地址（或粘贴整份订阅 JSON）。每条 `plugins[]` 会按其 `manifest` 相对路径下载 `.idjplugin`（JSON 包：`{manifest, files}`），取出 `files[entry]` 源码安装为插件，清单里的 `engine` 记为 `iduanju`，`type` 决定它进哪个 Tab（shortdrama → 短剧）。插件跑在独立的 **i短剧兼容运行时**（JavaScriptCore）：`host.http.request / storage / crypto(md5, sha256, aes) / codec / log / error`，并有 `export default { home, category, search, detail, play }` 到本应用 `categories / list / search / detail / episodes / playUrl` 的适配。没有 `require`、没有文件系统、没有直接 `fetch`。
+- **i短剧插件订阅**：插件管理 →「订阅导入 → i短剧插件订阅」，填 `…/subscription.json` 订阅地址（或粘贴整份订阅 JSON）。每条 `plugins[]` 会按其 `manifest` 相对路径下载 `.idjplugin`（JSON 包：`{manifest, files}`），取出 `files[entry]` 源码安装为插件，清单里的 `engine` 记为 `iduanju`，`type` 决定它进哪个 Tab（shortdrama → 短剧）。插件跑在独立的 **i短剧兼容运行时**（JavaScriptCore）：`host.http.request / storage / crypto(md5, sha256, aes) / codec / log / error`，并有 `export default { home, category, search, detail, play }` 到本应用 `categories / list / search / detail / episodes / playUrl` 的适配。没有 `require`、没有文件系统、没有直接 `fetch`。**推荐订阅**：插件管理里的「推荐订阅」卡片建议了社区 i短剧插件订阅（`https://my-name-is-alan.github.io/idj-plugins/subscription.json`，65 个插件）。订阅只保存这个地址；点开挑选器后列表每次重新拉取（跟着发布者更新），用户自己挑要装的插件逐个安装，不会一次装上全部，插件代码不进仓库。
 - **订阅导入（本应用格式）**：同一入口里的「粘贴订阅 JSON」，粘贴 `{"plugins": [清单, …]}`——只校验清单格式并列出，不会自动下载源码。
 - **M3U 直播**：插件管理的「导入 M3U」或直播 Tab 里的导入按钮，选 `.m3u` 文件；复制了 M3U 链接或整份 M3U 文本后，用「从剪贴板粘贴」也会自动识别并导入。频道会存到本地，在「直播」Tab 查看。
-- **TVBox / MAC 源**：「我的 → 源管理」里最顺的是「从剪贴板粘贴（自动识别）」——复制一份 TVBox 配置或订阅链接后点它，自动识别并导入。也可以粘贴整份 TVBox 配置 JSON、粘贴分享文本（含 base64 长串）、填订阅链接直接拉取（支持一次粘贴多行链接批量导入）、从 `.json` / `.txt` 文件导入（可多选）。配置里每个 `type` 为 `0` / `1` 的站点会各自成为一条源（一次通常导入十几到几十个），只保留 `api` 为 http(s) 的影视站点，重复接口自动跳过；只含 `{"urls":[…]}` 的简表和单个 CMS 接口地址也能直接吃。每条源可单独启用/禁用、测速、左滑删除。导入后：视频页出现「TVBox 最新」横滑，全局搜索会并发查询所有已启用的站点，详情页按 MacCMS 的 `vod_play_url` 拆出线路与选集，能直接播放的 http(s) 直链进选集网格。需要站点解析器的线路、magnet/ed2k 线路会被跳过。仓库不内置任何源列表。
+- **TVBox / MAC 源**：「我的 → 源管理」里最顺的是「从剪贴板粘贴（自动识别）」——复制一份 TVBox 配置或订阅链接后点它，自动识别并导入。也可以粘贴整份 TVBox 配置 JSON、粘贴分享文本（含 base64 长串）、填订阅链接直接拉取（支持一次粘贴多行链接批量导入）、从 `.json` / `.txt` 文件导入（可多选）。配置里每个 `type` 为 `0` / `1` 的站点会各自成为一条源（一次通常导入十几到几十个），只保留 `api` 为 http(s) 的影视站点，重复接口自动跳过；只含 `{"urls":[…]}` 的简表和单个 CMS 接口地址也能直接吃。每条源可单独启用/禁用、测速、左滑删除。导入后：视频页出现「TVBox 最新」横滑，全局搜索会并发查询所有已启用的站点，详情页按 MacCMS 的 `vod_play_url` 拆出线路与选集，能直接播放的 http(s) 直链进选集网格。需要站点解析器的线路、magnet/ed2k 线路会被跳过。**推荐源**：源管理里的「推荐源」卡片建议了映匣视频源（`https://bright-harbor.pages.dev/v1/tvbox.json`），一键导入它的 4 个 type-3 JS 站点（Bilibili、Hongguo、Xifan、Hema）。**缺口（诚实说明）**：这 4 个站点的 `api` 是远端 `.js` 文件，要跑起来需要 TVBox JS 爬虫运行时（`req`/`fetch` 全局、规则解析、登录流程等，单个站点 JS 就 100KB+），本应用没有这个运行时，所以导入后它们只列在源管理里、标着「JS 源 · 暂不支持播放」，搜索/最新/详情都不会去调它们；配置里的 4 个直播源（自定义协议）和音乐源同样不支持。只存了站点名和 JS 地址，远端 JS 文件不会被下载或捆绑。仓库不内置任何源列表（除这两条推荐地址外）。
 
 ### 搜索、源管理与断点续播（映匣思路）
 
@@ -100,7 +100,7 @@ Plugin authors must respect copyright and each site's terms of use. Do not write
 
 - **MPVKit / libmpv**：不集成。播放内核是自带的 KSPlayer（`Vendor/KSPlayer/`）+ FFmpegKit（SPM，FFmpeg 9），走 FFmpeg + VideoToolbox + Metal 渲染，KSAVPlayer 只作回退；锐化用 Core Image 近似，不是 FSR 超分。
 - **JAR 执行、Python / Node 运行时**：TVBox 配置里 Python 类型只做建模，不执行；不跑 JAR、不内嵌 Python/Node。
-- **真实内容源**：不内置任何 CMS 源列表（映匣的 47 个源一个也没带）、不内置 idj-plugins 订阅地址、不带任何抓取器、不带任何演示视频。
+- **真实内容源**：不内置任何 CMS 源列表（映匣的 47 个源一个也没带）、不带任何抓取器、不带任何演示视频。例外只有两条用户明确要求内置的推荐地址（只存 URL，每次现取，不捆绑代码）：i短剧插件订阅 `https://my-name-is-alan.github.io/idj-plugins/subscription.json` 和映匣视频源 `https://bright-harbor.pages.dev/v1/tvbox.json`；其中映匣的 4 个 type-3 JS 站点因缺少 JS 爬虫运行时暂不能播放（见上）。
 - **弹幕渲染**：只有样式设置，没有弹幕源。
 - **EPG**：节目单需用户自己提供 XMLTV 数据（`EPGStore.parseXMLTV` 已备好），否则显示「暂无节目单」。
 

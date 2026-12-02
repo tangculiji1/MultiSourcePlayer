@@ -21,6 +21,11 @@ import UniformTypeIdentifiers
 /// subscription JSON is validated. Manual file / URL / paste flows
 /// remain for everything else. The sample plugin is listed like any
 /// other plugin and can be removed.
+///
+/// The "推荐订阅" card suggests the community i短剧 plugin index:
+/// subscribing only saves its URL, and the picker sheet then lets
+/// the user install plugins one by one instead of downloading all
+/// of them at once.
 struct PluginManagerView: View {
     @EnvironmentObject private var pluginManager: PluginManager
     @Environment(\.dismiss) private var dismiss
@@ -30,6 +35,8 @@ struct PluginManagerView: View {
     @State private var showingSubscriptionSheet = false
     @State private var showingM3UImporter = false
     @State private var showingIDuanJuSheet = false
+    @State private var showingIDuanJuPicker = false
+    @AppStorage("iduanju.subscription.url") private var iduanjuSubscriptionURLString: String?
     @State private var iduanjuText = ""
     @State private var subscriptionText = ""
     @State private var urlString = ""
@@ -88,6 +95,38 @@ struct PluginManagerView: View {
                             }
                         }
                     }
+                }
+
+                Section("推荐订阅") {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(RecommendedIDuanJuSubscription.name)
+                            .font(.headline)
+                        Text(RecommendedIDuanJuSubscription.url.absoluteString)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        Text("订阅只保存这个地址，不会一次装上全部插件。点开后自己挑要装的插件，列表每次打开都会重新拉取，跟着发布者更新。")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        HStack(spacing: 12) {
+                            Button(isIDuanJuSubscribed ? "打开挑选插件" : "订阅并挑选插件") {
+                                iduanjuSubscriptionURLString = RecommendedIDuanJuSubscription.url.absoluteString
+                                showingIDuanJuPicker = true
+                            }
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(Palette.onAccent)
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 9)
+                            .background(Palette.accent, in: Capsule())
+                            if isIDuanJuSubscribed {
+                                Button("取消订阅", role: .destructive) {
+                                    iduanjuSubscriptionURLString = nil
+                                }
+                                .font(.system(size: 14))
+                            }
+                        }
+                        .padding(.top, 4)
+                    }
+                    .padding(.vertical, 4)
                 }
 
                 Section("订阅导入") {
@@ -202,6 +241,9 @@ struct PluginManagerView: View {
                     }
                 }
             }
+            .sheet(isPresented: $showingIDuanJuPicker) {
+                IDuanJuPickerSheet(subscriptionURL: RecommendedIDuanJuSubscription.url)
+            }
             .alert("从 URL 安装插件", isPresented: $showingURLInstall) {
                 TextField("https://…/main.js", text: $urlString)
                     .textInputAutocapitalization(.never)
@@ -252,6 +294,10 @@ struct PluginManagerView: View {
     private func setMessage(_ text: String, isError: Bool) {
         message = text
         messageIsError = isError
+    }
+
+    private var isIDuanJuSubscribed: Bool {
+        iduanjuSubscriptionURLString == RecommendedIDuanJuSubscription.url.absoluteString
     }
 
     // MARK: - Smart paste
@@ -536,6 +582,150 @@ struct PluginManagerView: View {
             setMessage(existed ? "已更新插件：\(installed.manifest.name)" : "已安装插件：\(installed.manifest.name)", isError: false)
         } catch {
             setMessage("安装失败：\(error.localizedDescription)", isError: true)
+        }
+    }
+}
+// MARK: - i短剧 subscription picker
+
+/// Pick plugins from a subscribed i短剧 index one by one, instead of
+/// installing the whole index at once. The document is fetched from
+/// the subscription URL every time the sheet opens, so the list follows
+/// the publisher's updates; nothing is downloaded until the user taps
+/// 安装 on a row. A plugin whose id or name is already installed shows
+/// 已安装 instead of a button.
+struct IDuanJuPickerSheet: View {
+    @EnvironmentObject private var pluginManager: PluginManager
+    @Environment(\.dismiss) private var dismiss
+
+    var subscriptionURL: URL
+
+    @State private var entries: [IDuanJuSubscriptionEntry] = []
+    @State private var documentName: String?
+    @State private var isLoading = false
+    @State private var loadError: String?
+    @State private var installingIds: Set<String> = []
+    @State private var installErrors: [String: String] = [:]
+
+    /// The subscription URL's own directory, used to resolve the
+    /// relative `manifest` paths in the document.
+    private var base: URL { subscriptionURL.deletingLastPathComponent() }
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if isLoading && entries.isEmpty {
+                    VStack(spacing: 12) {
+                        ProgressView()
+                        Text("正在拉取订阅…").foregroundStyle(.secondary)
+                    }
+                } else if let loadError, entries.isEmpty {
+                    VStack(spacing: 12) {
+                        Image(systemName: "exclamationmark.triangle")
+                            .font(.largeTitle)
+                            .foregroundStyle(Palette.rose)
+                        Text(loadError)
+                            .font(.subheadline)
+                            .multilineTextAlignment(.center)
+                        Button("重试") { Task { await load() } }
+                    }
+                    .padding()
+                } else {
+                    List(entries) { entry in
+                        pickerRow(entry)
+                    }
+                }
+            }
+            .navigationTitle(documentName ?? RecommendedIDuanJuSubscription.name)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("关闭") { dismiss() }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { Task { await load() } } label: {
+                        Image(systemName: "arrow.clockwise")
+                    }
+                    .disabled(isLoading)
+                }
+            }
+            .task { await load() }
+        }
+    }
+
+    private func pickerRow(_ entry: IDuanJuSubscriptionEntry) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text(entry.name).font(.headline)
+                if let version = entry.version, !version.isEmpty {
+                    Text("v\(version)")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                if entry.adult == true {
+                    Text("成人")
+                        .font(.caption2)
+                        .foregroundStyle(Palette.rose)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(Palette.rose.opacity(0.15), in: Capsule())
+                }
+                Spacer()
+                if isInstalled(entry) {
+                    Text("已安装")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } else if installingIds.contains(entry.id) {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Button("安装") { Task { await install(entry) } }
+                        .font(.system(size: 14, weight: .semibold))
+                        .buttonStyle(.bordered)
+                }
+            }
+            Text("\(entry.kind.displayName)\(entry.description.map { " · \($0)" } ?? "")")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            if let error = installErrors[entry.id] {
+                Text("安装失败：\(error)")
+                    .font(.caption)
+                    .foregroundStyle(Palette.rose)
+            }
+        }
+        .padding(.vertical, 2)
+    }
+
+    private func isInstalled(_ entry: IDuanJuSubscriptionEntry) -> Bool {
+        pluginManager.plugins.contains { $0.id == entry.id || $0.manifest.name == entry.name }
+    }
+
+    @MainActor
+    private func load() async {
+        isLoading = true
+        defer { isLoading = false }
+        loadError = nil
+        guard await SmartPaste.reachable(subscriptionURL) else {
+            loadError = "连不上订阅地址，请检查网络后再试。"
+            return
+        }
+        do {
+            let (data, _) = try await URLSession.shared.data(from: subscriptionURL)
+            let document = try IDuanJuImporter.parse(data)
+            entries = document.plugins
+            documentName = document.name
+        } catch {
+            loadError = error.localizedDescription
+        }
+    }
+
+    @MainActor
+    private func install(_ entry: IDuanJuSubscriptionEntry) async {
+        installingIds.insert(entry.id)
+        defer { installingIds.remove(entry.id) }
+        do {
+            _ = try await IDuanJuImporter.install(entry: entry, base: base, pluginManager: pluginManager)
+            installErrors.removeValue(forKey: entry.id)
+        } catch {
+            installErrors[entry.id] = error.localizedDescription
         }
     }
 }

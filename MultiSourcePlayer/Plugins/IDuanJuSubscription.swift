@@ -23,6 +23,19 @@ import Foundation
 // Import downloads the packages and installs them as plugins speaking the
 // `engine: "iduanju"` contract (see IDuanJuRuntime).
 
+// MARK: - Recommended subscription
+//
+// The community i短剧 plugin index the app suggests in 插件管理 →
+// 推荐订阅. Only this URL is stored in the app — the document is
+// fetched fresh every time the picker opens, so the list follows the
+// publisher's updates, and no plugin code is ever bundled with the
+// app. Subscribing only saves the URL; the user then picks which
+// plugins to install, one by one, in the picker sheet.
+enum RecommendedIDuanJuSubscription {
+    static let name = "i短剧插件订阅"
+    static let url = URL(string: "https://my-name-is-alan.github.io/idj-plugins/subscription.json")!
+}
+
 struct IDuanJuSubscriptionEntry: Decodable, Identifiable {
     var id: String
     var name: String

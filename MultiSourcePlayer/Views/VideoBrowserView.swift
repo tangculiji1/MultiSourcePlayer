@@ -182,9 +182,10 @@ struct VideoBrowserView: View {
         categories = all
 
         // TVBox cinema sites: ask each enabled site for its front page so
-        // the wall has content without needing a search first.
+        // the wall has content without needing a search first. JS sites
+        // (kind != .cms) are skipped: they have no MacCMS API to ask.
         var latest: [MediaItem] = []
-        for config in tvBoxManager.configs.filter({ $0.isEnabled }).prefix(4) {
+        for config in tvBoxManager.configs.filter({ $0.isEnabled && $0.kind == .cms }).prefix(4) {
             let site = TVBoxSite(name: config.name, api: config.apiURL, searchable: true, ext: config.ext)
             latest += await TVBoxCMSClient.latest(site: site, configId: config.id, limit: 12)
         }
@@ -643,6 +644,10 @@ struct VideoDetailView: View {
             let configId = String(item.pluginId.dropFirst("tvbox:".count))
             guard let config = tvBoxManager.configs.first(where: { $0.id == configId }) else {
                 errorMessage = "提供该内容的 TVBox 源已被删除。"
+                return
+            }
+            guard config.kind == .cms else {
+                errorMessage = "这个源是 JS 源，App 暂不支持播放（需要 JS 爬虫运行时）。"
                 return
             }
             let site = TVBoxSite(name: config.name, api: config.apiURL, searchable: true, ext: config.ext)

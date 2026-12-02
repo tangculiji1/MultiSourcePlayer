@@ -109,7 +109,9 @@ final class SearchService: ObservableObject {
         defer { isSearching = false }
 
         let plugins = pluginManager.enabledPlugins
-        let tvBoxes = tvBoxManager?.configs.filter { $0.isEnabled } ?? []
+        // Only MacCMS sites (kind == .cms) speak the API searched here;
+        // JS sites have no MacCMS endpoint to ask.
+        let tvBoxes = tvBoxManager?.configs.filter { $0.isEnabled && $0.kind == .cms } ?? []
         perSourceProgress = Dictionary(
             uniqueKeysWithValues: plugins.map {
                 ($0.id, SearchSourceProgress(pluginId: $0.id, state: .searching, resultCount: 0))

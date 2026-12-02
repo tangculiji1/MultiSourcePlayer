@@ -128,6 +128,34 @@ struct TVBoxSite: Hashable {
     var host: String { api.host ?? api.absoluteString }
 }
 
+/// What a YingXia-style `tvbox.json` holds: its type-3 JS video sites,
+/// plus counts of the parts this app cannot run (custom-scheme lives
+/// and the music section, both JS-driven).
+struct YingXiaSites {
+    var jsSites: [TVBoxSite]
+    var liveCount: Int
+    var hasMusic: Bool
+}
+
+/// Result of importing a YingXia `tvbox.json`: the JS sites that were
+/// added or already present, and how many live/music parts were seen
+/// but not imported (they need runtimes this app does not have).
+struct YingXiaImportResult {
+    var addedJSSites: [String] = []
+    var skippedJSSites: [String] = []
+    var liveCount: Int = 0
+    var hasMusic: Bool = false
+}
+
+/// The YingXia TVBox config the app suggests in 来源管理 → 推荐源.
+/// Only this URL is stored; the document is fetched fresh on every
+/// import, so it follows the publisher, and no remote JS is ever
+/// downloaded or bundled — only the sites' names and JS URLs are kept.
+enum RecommendedYingXiaSource {
+    static let name = "映匣视频源"
+    static let url = URL(string: "https://bright-harbor.pages.dev/v1/tvbox.json")!
+}
+
 enum TVBoxImportError: LocalizedError {
     case empty
     case noSites(String)
@@ -229,6 +257,48 @@ enum TVBoxConfigParser {
         return TVBoxSite(name: name, api: url, searchable: searchable, ext: ext)
     }
 
+    /// Parse a YingXia-style config document (`tvbox.json`): its
+    /// `sites` are type-3 JS sources (remote `.js` files), not MacCMS
+    /// sites. Returns those sites plus how many `lives` entries and
+    /// whether a music section exists — both are custom-scheme /
+    /// JS-driven and are counted here, not imported.
+    static func yingXiaSites(from data: Data) throws -> YingXiaSites {
+        guard let object = try? JSONSerialization.jsonObject(with: data),
+              let dict = object as? [String: Any] else {
+            throw TVBoxImportError.noSites("不是可识别的 JSON。")
+        }
+        var jsSites: [TVBoxSite] = []
+        if let arr = dict["sites"] as? [[String: Any]] {
+            for entry in arr {
+                guard let type = (entry["type"] as? NSNumber)?.intValue, type == 3,
+                      let apiString = entry["api"] as? String,
+                      let url = normalizedURL(apiString), isHTTP(url) else { continue }
+                let name = (entry["name"] as? String) ?? (entry["key"] as? String) ?? (url.host ?? "JS 源")
+                jsSites.append(TVBoxSite(name: name, api: url, searchable: false, ext: extString(from: entry)))
+            }
+        }
+        let liveCount = (dict["lives"] as? [Any])?.count ?? 0
+        let hasMusic = dict["yingxiaMusic"] is [String: Any]
+        guard !jsSites.isEmpty else {
+            throw TVBoxImportError.noSites("这份配置里没有 type-3 JS 站点。")
+        }
+        return YingXiaSites(jsSites: jsSites, liveCount: liveCount, hasMusic: hasMusic)
+    }
+
+    /// The `ext` field of one `sites` entry, kept as a string like
+    /// `site(from:)` does.
+    private static func extString(from dict: [String: Any]) -> String? {
+        if let extString = dict["ext"] as? String {
+            return extString.isEmpty ? nil : extString
+        }
+        if let extObject = dict["ext"],
+           let data = try? JSONSerialization.data(withJSONObject: extObject),
+           let json = String(data: data, encoding: .utf8) {
+            return json
+        }
+        return nil
+    }
+
     private static func deduped(_ sites: [TVBoxSite]) -> [TVBoxSite] {
         var seen = Set<String>()
         return sites.filter { seen.insert($0.api.absoluteString.lowercased()).inserted }
@@ -273,8 +343,56 @@ extension TVBoxManager {
     /// Returns how many sources were added.
     @discardableResult
     func importSites(text: String) throws -> Int {
-        let sites = try TVBoxConfigParser.sites(from: text)
-        return addSites(sites)
+        do {
+            let sites = try TVBoxConfigParser.sites(from: text)
+            return addSites(sites)
+        } catch let error as TVBoxImportError {
+            // A config with only type-3 JS sites (e.g. 映匣's tvbox.json)
+            // has nothing the MacCMS path can use — but its sites are
+            // still worth listing as `.js` configs, with an honest
+            // "暂不支持播放" label in the list, instead of failing.
+            if case .noSites = error,
+               let data = text.data(using: .utf8),
+               let parsed = try? TVBoxConfigParser.yingXiaSites(from: data),
+               !parsed.jsSites.isEmpty {
+                return addSites(parsed.jsSites, kind: .js)
+            }
+            throw error
+        }
+    }
+
+    /// Import a YingXia `tvbox.json` from its URL: fetch, parse, store
+    /// the type-3 sites as `.js` configs. Lives and music are counted
+    /// in the result but not imported — they use custom URL schemes
+    /// and JS runtimes this app does not have.
+    @discardableResult
+    func importYingXiaConfig(from url: URL) async throws -> YingXiaImportResult {
+        var request = URLRequest(url: url, timeoutInterval: 20)
+        request.setValue(TVBoxCMSClient.userAgent, forHTTPHeaderField: "User-Agent")
+        let (data, response) = try await URLSession.shared.data(for: request)
+        if let http = response as? HTTPURLResponse, !(200..<400).contains(http.statusCode) {
+            throw TVBoxImportError.noSites("订阅地址返回 HTTP \(http.statusCode)。")
+        }
+        return try importYingXiaConfig(data: data)
+    }
+
+    /// Same, from already-fetched bytes.
+    @discardableResult
+    func importYingXiaConfig(data: Data) throws -> YingXiaImportResult {
+        let parsed = try TVBoxConfigParser.yingXiaSites(from: data)
+        var result = YingXiaImportResult(liveCount: parsed.liveCount, hasMusic: parsed.hasMusic)
+        for site in parsed.jsSites {
+            let exists = configs.contains {
+                $0.apiURL.absoluteString.lowercased() == site.api.absoluteString.lowercased()
+            }
+            if exists {
+                result.skippedJSSites.append(site.name)
+                continue
+            }
+            add(TVBoxConfig(name: site.name, kind: .js, apiURL: site.api, ext: site.ext))
+            result.addedJSSites.append(site.name)
+        }
+        return result
     }
 
     /// Fetch a config share link, then import it. Base64 payloads are
@@ -294,14 +412,14 @@ extension TVBoxManager {
     }
 
     @discardableResult
-    func addSites(_ sites: [TVBoxSite]) -> Int {
+    func addSites(_ sites: [TVBoxSite], kind: TVBoxSourceKind = .cms) -> Int {
         var added = 0
         for site in sites {
             let existing = configs.contains { config in
                 config.apiURL.absoluteString.lowercased() == site.api.absoluteString.lowercased()
             }
             if existing { continue }
-            add(TVBoxConfig(name: site.name, kind: .cms, apiURL: site.api, ext: site.ext))
+            add(TVBoxConfig(name: site.name, kind: kind, apiURL: site.api, ext: site.ext))
             added += 1
         }
         return added
