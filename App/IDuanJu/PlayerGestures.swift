@@ -22,6 +22,7 @@ import UIKit
 
 // MARK: - Shared gesture state
 
+@MainActor
 final class PlayerGestureState: ObservableObject {
     @Published var isLongPressing = false
     @Published var brightness: Double
@@ -43,6 +44,7 @@ final class PlayerGestureState: ObservableObject {
 /// Bool as "slider found", not as "volume changed": when it returns
 /// false, only the published `volume` value in `PlayerGestureState`
 /// is updated. No private API is used.
+@MainActor
 private enum SystemVolume {
     static func set(_ value: Double) -> Bool {
         let volumeView = MPVolumeView()
@@ -105,7 +107,7 @@ struct BrightnessVolumeDragModifier: ViewModifier {
                 GeometryReader { proxy in
                     Color.clear
                         .onAppear { viewWidth = proxy.size.width }
-                        .onChange(of: proxy.size.width) { _, newValue in viewWidth = newValue }
+                        .onChange(of: proxy.size.width) { newValue in viewWidth = newValue }
                 }
             }
             .simultaneousGesture(

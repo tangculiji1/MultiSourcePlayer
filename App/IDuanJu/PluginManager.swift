@@ -193,7 +193,7 @@ final class PluginManager: ObservableObject {
     }
 
     /// Call a plugin function and decode the JSON result.
-    func call<T: Decodable>(_ function: String, on plugin: InstalledPlugin, arguments: [Any] = []) async throws -> T {
+    func call<T: Decodable & Sendable>(_ function: String, on plugin: InstalledPlugin, arguments: [Any] = []) async throws -> T {
         let runtime = try await runtime(for: plugin)
         do {
             return try await runtime.call(function, arguments: arguments)
@@ -326,7 +326,7 @@ final class PluginManager: ObservableObject {
     func callJSON(_ function: String, on plugin: InstalledPlugin, arguments: [Any] = []) async throws -> Any {
         let runtime = try await runtime(for: plugin)
         do {
-            return try await runtime.callJSON(function, arguments: arguments)
+            return try await runtime.callJSON(function, arguments: arguments).value
         } catch let error as PluginError {
             if case .callTimedOut = error {
                 runtime.reset()
@@ -347,7 +347,7 @@ final class PluginManager: ObservableObject {
     /// plugin's `parse` function with the fetched text:
     /// `parseFunction({ "text": "<fetched body>" })`.
     /// If the plugin returns data directly, it is decoded as `T`.
-    func fetchable<T: Decodable>(
+    func fetchable<T: Decodable & Sendable>(
         _ plugin: InstalledPlugin,
         requestFunction: String,
         requestArgument: some Encodable,

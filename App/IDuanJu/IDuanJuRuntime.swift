@@ -95,7 +95,7 @@ final class IDuanJuRuntime: PluginRuntime {
     }
 
     func call<T: Decodable>(_ function: String, arguments: [Any]) async throws -> T {
-        let json = try await callJSON(function, arguments: arguments)
+        let json = try await callJSON(function, arguments: arguments).value
         let data = try JSONSafety.jsonData(from: json, options: [.fragmentsAllowed])
         guard data.count <= PluginLimits.maxResponseBytes else {
             throw PluginError.limitExceeded("Plugin response exceeds \(PluginLimits.maxResponseBytes) bytes")
@@ -103,7 +103,7 @@ final class IDuanJuRuntime: PluginRuntime {
         return try JSONDecoder().decode(T.self, from: data)
     }
 
-    func callJSON(_ function: String, arguments: [Any]) async throws -> Any {
+    func callJSON(_ function: String, arguments: [Any]) async throws -> SendableJSONValue {
         let argsJSON = try Self.jsonText(arguments)
         let name = try Self.jsString(function)
         // One result slot per call: the feed resolves several episodes
@@ -138,7 +138,7 @@ final class IDuanJuRuntime: PluginRuntime {
                 throw PluginError.loadFailed("Plugin \(pluginId) could not start \(function): \(exception)")
             }
         }
-        return try await pollResult(function: function, slot: slot)
+        return SendableJSONValue(value: try await pollResult(function: function, slot: slot))
     }
 
     func reset() {

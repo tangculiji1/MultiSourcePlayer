@@ -65,11 +65,43 @@ protocol PluginRuntime: AnyObject {
     func call<T: Decodable>(_ function: String, arguments: [Any]) async throws -> T
 
     /// Call a named plugin function and return the raw JSON value.
-    func callJSON(_ function: String, arguments: [Any]) async throws -> Any
+    ///
+    /// The value travels in a `SendableJSONValue` box because raw JSON is
+    /// `Any`, which can never be `Sendable`, and the result has to cross
+    /// from the nonisolated runtime back to the `@MainActor` manager.
+    func callJSON(_ function: String, arguments: [Any]) async throws -> SendableJSONValue
 
     /// Drop all plugin state. Called when a plugin is disabled/removed or
     /// after a timeout, so a misbehaving plugin cannot linger.
     func reset()
+}
+
+// MARK: - Sendable boxes for untyped values
+
+/// A `Sendable` box for a raw JSON value (`Any`).
+///
+/// `JSONSerialization` produces `Any`, which can never conform to
+/// `Sendable`, but a plugin call's result has to cross actor boundaries
+/// (the runtimes are nonisolated, the manager is `@MainActor`), so the
+/// value travels in this box. The box is `@unchecked` because its
+/// contents are plain JSON values (dictionaries, arrays, strings,
+/// numbers, null) produced by `JSONSerialization` with default
+/// (immutable) options and never mutated after decoding.
+struct SendableJSONValue: @unchecked Sendable {
+    let value: Any
+}
+
+/// A `Sendable` box for a non-`@Sendable` async operation.
+///
+/// `withTimeout` deliberately takes a plain (non-`@Sendable`) operation:
+/// its call sites capture `@MainActor` objects (the plugin manager, the
+/// listing service) that are not `Sendable`, and every one of them only
+/// touches that state through `await` (which hops to the main actor).
+/// The operation travels into the child task in this box instead, so
+/// the race still runs off the main thread while the compiler only ever
+/// sees `Sendable` values crossing the boundary.
+struct UncheckedAsyncOperation<T: Sendable>: @unchecked Sendable {
+    let run: () async throws -> T
 }
 
 // MARK: - Shared limits
@@ -113,8 +145,12 @@ enum PluginLimits {
 /// skeleton/black page with no error and no retry. The group returns
 /// as soon as the timer fires, whatever the work is doing.
 @MainActor
-func withTimeout<T>(seconds: TimeInterval, operation: @escaping () async throws -> T) async throws -> T {
-    let work = Task { try await operation() }
+func withTimeout<T: Sendable>(seconds: TimeInterval, operation: @escaping () async throws -> T) async throws -> T {
+    // The operation is boxed (see `UncheckedAsyncOperation`) so the
+    // child task below captures only a `Sendable` value; the operation
+    // itself stays a plain closure (see the box's comment for why).
+    let boxed = UncheckedAsyncOperation(run: operation)
+    let work = Task { try await boxed.run() }
     do {
         return try await withThrowingTaskGroup(of: T.self) { group in
             group.addTask { try await work.value }
@@ -282,6 +318,14 @@ struct HostFetchBridge {
 #if canImport(JavaScriptCore)
 import JavaScriptCore
 
+/// A `Sendable` box for a `JSValue` promise.
+///
+/// `JSValue` is not `Sendable`, but the promise only ever travels into
+/// the single task that awaits it (see `callJSON`), so the box is safe.
+struct UncheckedJSValue: @unchecked Sendable {
+    let value: JSValue
+}
+
 final class JavaScriptCorePluginRuntime: PluginRuntime {
     let engineName = "JavaScriptCore (fallback — add the QuickJS package for the real sandbox)"
     private let fetchBridge: HostFetchBridge
@@ -341,7 +385,7 @@ final class JavaScriptCorePluginRuntime: PluginRuntime {
     }
 
     func call<T: Decodable>(_ function: String, arguments: [Any]) async throws -> T {
-        let json = try await callJSON(function, arguments: arguments)
+        let json = try await callJSON(function, arguments: arguments).value
         let data = try JSONSafety.jsonData(from: json, options: [.fragmentsAllowed])
         guard data.count <= PluginLimits.maxResponseBytes else {
             throw PluginError.limitExceeded("Plugin response exceeds \(PluginLimits.maxResponseBytes) bytes")
@@ -349,7 +393,7 @@ final class JavaScriptCorePluginRuntime: PluginRuntime {
         return try JSONDecoder().decode(T.self, from: data)
     }
 
-    func callJSON(_ function: String, arguments: [Any]) async throws -> Any {
+    func callJSON(_ function: String, arguments: [Any]) async throws -> SendableJSONValue {
         guard let ctx = context else {
             throw PluginError.runtimeNotAvailable("Plugin \(pluginId) is not loaded")
         }
@@ -366,22 +410,31 @@ final class JavaScriptCorePluginRuntime: PluginRuntime {
                 return JSON.stringify(out === undefined ? null : out);
             })()
             """
-        return try await withThrowingTaskGroup(of: Any.self) { group in
+        // The script is evaluated up front (synchronous, fast); only the
+        // wait for the promise is raced against the timer below.
+        guard let promise = ctx.evaluateScript(script) else {
+            throw PluginError.callFailed("Plugin \(pluginId) did not return a promise for \(function)")
+        }
+        // `JSValue` is not `Sendable`, so the promise crosses into the
+        // race in an `@unchecked Sendable` box; it is only ever touched
+        // from the single awaiting task. `pluginId` is copied out as a
+        // plain `String` for the timeout error, so the race closures
+        // capture only `Sendable` values.
+        let boxedPromise = UncheckedJSValue(value: promise)
+        let pluginId = self.pluginId
+        return try await withThrowingTaskGroup(of: SendableJSONValue.self) { group in
             group.addTask {
                 // Poll the promise: JavaScriptCore has no built-in await
                 // from Swift, so drive it by evaluating the driver script
                 // and waiting for its JSValue promise to resolve.
-                guard let promise = ctx.evaluateScript(script) else {
-                    throw PluginError.callFailed("Plugin \(self.pluginId) did not return a promise for \(function)")
-                }
-                return try await Self.awaitJSPromise(promise, timeout: PluginLimits.callTimeout)
+                SendableJSONValue(value: try await Self.awaitJSPromise(boxedPromise.value, timeout: PluginLimits.callTimeout))
             }
             group.addTask {
                 try await Task.sleep(nanoseconds: UInt64(PluginLimits.callTimeout * 1_000_000_000))
-                throw PluginError.callTimedOut("Plugin \(self.pluginId) call \(function) exceeded \(PluginLimits.callTimeout)s")
+                throw PluginError.callTimedOut("Plugin \(pluginId) call \(function) exceeded \(PluginLimits.callTimeout)s")
             }
             guard let first = try await group.next() else {
-                throw PluginError.callFailed("Plugin \(self.pluginId) call \(function) produced no result")
+                throw PluginError.callFailed("Plugin \(pluginId) call \(function) produced no result")
             }
             group.cancelAll()
             return first

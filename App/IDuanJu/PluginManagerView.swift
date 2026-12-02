@@ -156,7 +156,7 @@ struct PluginManagerView: View {
             }
             .scrollContentBackground(.hidden)
             .background { ScreenBackdrop() }
-            .sensoryFeedback(messageIsError ? .error : .success, trigger: message)
+            .modifier(MessageHapticsModifier(isError: messageIsError, trigger: message))
             .navigationTitle("插件管理")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -728,6 +728,24 @@ struct IDuanJuPickerSheet: View {
             installErrors.removeValue(forKey: entry.id)
         } catch {
             installErrors[entry.id] = error.localizedDescription
+        }
+    }
+}
+
+// MARK: - Message haptics (iOS 17+ only)
+//
+// `sensoryFeedback(_:trigger:)` needs iOS 17, but the app still runs on
+// iOS 16.2, so the feedback is applied through this modifier, which
+// does nothing on older systems.
+private struct MessageHapticsModifier: ViewModifier {
+    var isError: Bool
+    var trigger: String?
+
+    func body(content: Content) -> some View {
+        if #available(iOS 17.0, *) {
+            content.sensoryFeedback(isError ? .error : .success, trigger: trigger)
+        } else {
+            content
         }
     }
 }
