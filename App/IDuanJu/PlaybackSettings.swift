@@ -55,6 +55,31 @@ struct DanmakuStyle: Codable, Hashable {
     }
 
     static let `default` = DanmakuStyle()
+
+    // Static style keys/defaults shared with TVCore's `DanmakuStyle` enum.
+    // This struct shadows that enum inside the app target, so the static
+    // members the danmaku views use must live here too (same keys/values,
+    // so the stored UserDefaults entries stay identical).
+    static let fontSizeKey = "danmakuFontSize"
+    static let opacityKey = "danmakuOpacity"
+    static let standardFontSize = 30.0
+    static let standardOpacity = 0.9
+
+    static func fontSizes(including current: Double) -> [Double] {
+        choices([16, 18, 20, 22, 26, 30, 36], current).sorted()
+    }
+
+    static func opacities(including current: Double) -> [Double] {
+        choices([1, 0.85, 0.7, 0.5, 0.3], current).sorted(by: >)
+    }
+
+    static func textScale(_ fontSize: Double) -> Double {
+        fontSize.isFinite ? min(64, max(12, fontSize)) / 22 : 1
+    }
+
+    private static func choices(_ standard: [Double], _ current: Double) -> [Double] {
+        !current.isFinite || standard.contains(where: { abs($0 - current) < 0.001 }) ? standard : standard + [current]
+    }
 }
 
 struct PlaybackPreferences: Codable {

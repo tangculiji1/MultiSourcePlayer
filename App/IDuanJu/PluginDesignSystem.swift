@@ -103,20 +103,11 @@ struct ScreenBackdrop: View {
     }
 }
 
-extension View {
-    /// Fills the screen first, then paints the canvas behind it.
-    func screenBackdrop() -> some View {
-        frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background { ScreenBackdrop() }
-    }
-
-    /// Page container: gutter on both sides, capped at a readable width.
-    func pageContainer() -> some View {
-        padding(.horizontal, DSLayout.gutter)
-            .frame(maxWidth: 1240)
-            .frame(maxWidth: .infinity)
-    }
-}
+// NOTE: `View.screenBackdrop()` / `View.pageContainer()` are NOT defined here —
+// App/GlassKit.swift already defines both (same signatures, iOS gutter 16 /
+// max width 1240, plus tvOS handling). An earlier graft copy redeclared them
+// and broke the archive build; the `ScreenBackdrop` view above stays, the
+// grafted views use it directly via `.background { ScreenBackdrop() }`.
 
 // MARK: - Artwork
 

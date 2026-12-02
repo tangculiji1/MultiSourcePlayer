@@ -262,7 +262,10 @@ enum ReaderTheme: String, CaseIterable, Identifiable {
 /// text (Chinese locale when available); `pause`/`stop` mirror the
 /// reader buttons. The reader stops speech in `onDisappear`.
 final class SpeechReader: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
-    private let synthesizer = AVSpeechSynthesizer()
+    // AVSpeechSynthesizer is not Sendable; the reader is only ever driven
+    // from the main actor (via @StateObject), so the stored synthesizer is
+    // exempted from the Swift 6 Sendable check rather than the whole class.
+    nonisolated(unsafe) private let synthesizer = AVSpeechSynthesizer()
 
     override init() {
         super.init()
