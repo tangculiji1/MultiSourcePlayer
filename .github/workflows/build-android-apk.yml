@@ -70,7 +70,7 @@ jobs:
           go build -trimpath -o evidence/tools/gobind golang.org/x/mobile/cmd/gobind
           evidence/tools/gomobile bind \
             -target=android/arm64,android/amd64,android/arm \
-            -androidapi=26 -trimpath -ldflags=-s -w \
+            -androidapi=26 -trimpath -ldflags="-s -w" \
             -o build/yingxia_core.aar .
           ls -la build/yingxia_core.aar
           sha256sum build/yingxia_core.aar
