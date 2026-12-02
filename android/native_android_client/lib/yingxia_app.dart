@@ -1533,15 +1533,23 @@ class _YingXiaHomeState extends State<YingXiaHome> with WidgetsBindingObserver {
     child: Row(
       children: [
         if (!desktop) ...[
-          const Text(
-            'MultiSourcePlayer',
-            style: TextStyle(fontSize: 19, fontWeight: FontWeight.w600),
+          Flexible(
+            child: Text(
+              'MultiSourcePlayer',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 19, fontWeight: FontWeight.w600),
+            ),
           ),
           const SizedBox(width: 15),
         ],
-        Text(
-          pageNames[_page],
-          style: TextStyle(fontSize: _tvEnabled ? 15 : 12, color: muted),
+        Flexible(
+          child: Text(
+            pageNames[_page],
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontSize: _tvEnabled ? 15 : 12, color: muted),
+          ),
         ),
       ],
     ),
