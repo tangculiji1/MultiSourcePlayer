@@ -106,6 +106,8 @@ Future<void> openManager(
   WidgetTester tester,
   SourceBackend backend, {
   List<(String, bool)>? toggles,
+  bool networkConsent = true,
+  Future<bool> Function()? ensureNetwork,
   Size size = const Size(1050, 2100),
   EdgeInsets padding = EdgeInsets.zero,
 }) async {
@@ -125,7 +127,8 @@ Future<void> openManager(
                 (context, setState) => SourceManager(
                   backend: backend,
                   registry: registry,
-                  ensureNetwork: () async => true,
+                  networkConsent: networkConsent,
+                  ensureNetwork: ensureNetwork ?? () async => true,
                   refresh:
                       () async => setState(() => registry = backend.registry),
                   onRegistry: (value) => setState(() => registry = value),
@@ -406,6 +409,39 @@ void main() {
       expect(backend.calls.last.$1, 'sources/speed/cancel');
       expect(backend.calls.last.$2, {'id': 'speed-1'});
       expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'network consent banner explains blocked measurements and enables networking',
+    (tester) async {
+      final backend = SourceBackend();
+      final rows = List<SourceJson>.from(backend.registry['providers'] as List);
+      rows[2] = {
+        ...rows[2],
+        'health': {'status': 'unavailable', 'message': '联网已关闭'},
+      };
+      backend.registry = {...backend.registry, 'providers': rows};
+      var ensureCalls = 0;
+      await openManager(
+        tester,
+        backend,
+        networkConsent: false,
+        ensureNetwork: () async {
+          ensureCalls++;
+          return true;
+        },
+      );
+      expect(
+        find.byKey(const Key('source-network-consent-banner')),
+        findsOneWidget,
+      );
+      expect(find.text('联网已关闭'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('source-enable-network')));
+      await tester.pumpAndSettle();
+      expect(ensureCalls, 1);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
     },
   );
 }

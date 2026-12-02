@@ -2814,6 +2814,7 @@ class _YingXiaHomeState extends State<YingXiaHome> with WidgetsBindingObserver {
       SourceManager(
         backend: _backend,
         registry: _registry,
+        networkConsent: _config?['network_consent'] == true,
         ensureNetwork: _ensureNetwork,
         refresh: _refreshConfig,
         onRegistry: (registry) {

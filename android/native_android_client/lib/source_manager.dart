@@ -25,6 +25,7 @@ class SourceManager extends StatefulWidget {
     super.key,
     required this.backend,
     required this.registry,
+    required this.networkConsent,
     required this.ensureNetwork,
     required this.refresh,
     required this.onRegistry,
@@ -33,6 +34,7 @@ class SourceManager extends StatefulWidget {
   });
   final BackendConnection backend;
   final SourceJson registry;
+  final bool networkConsent;
   final Future<bool> Function() ensureNetwork;
   final Future<void> Function() refresh;
   final ValueChanged<SourceJson> onRegistry;
@@ -192,6 +194,11 @@ class _SourceManagerState extends State<SourceManager> {
     }
   }
 
+  Future<void> _enableNetwork() async {
+    if (!await widget.ensureNetwork() || !mounted) return;
+    await widget.refresh();
+  }
+
   Future<void> _edit([SourceJson? source]) async {
     final patch = await showDialog<SourceJson>(
       context: context,
@@ -321,6 +328,33 @@ class _SourceManagerState extends State<SourceManager> {
             ],
           ),
           const SizedBox(height: 10),
+          if (!widget.networkConsent)
+            Container(
+              key: const Key('source-network-consent-banner'),
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: const Color(0xff3a2b12),
+                border: Border.all(color: const Color(0xff8a6d2b)),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Expanded(
+                    child: Text(
+                      '联网未开启：测速和播放都会被拦截，来源测速结果不可信。开启后请重新测速。',
+                      style: TextStyle(fontSize: 12),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  FilledButton(
+                    key: const Key('source-enable-network'),
+                    onPressed: _enableNetwork,
+                    child: const Text('开启联网'),
+                  ),
+                ],
+              ),
+            ),
           Row(
             children: [
               const Expanded(
@@ -546,6 +580,13 @@ class _SourceManagerState extends State<SourceManager> {
           : '待测速',
       if (available && latency != null) '${latency.round()} ms',
     ].join(' · ');
+    // A measurement taken while networking was disabled records
+    // "unavailable" with a consent message; surface it inline instead of
+    // leaving it hidden in the row tooltip.
+    final consentMessage =
+        status == 'unavailable' && _text(health['message']).contains('联网')
+            ? _text(health['message'])
+            : '';
     final controls = Wrap(
       crossAxisAlignment: WrapCrossAlignment.center,
       spacing: 4,
@@ -616,6 +657,16 @@ class _SourceManagerState extends State<SourceManager> {
                       : const Color(0xff98abaa),
             ),
           ),
+          if (consentMessage.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Text(
+              consentMessage,
+              style: const TextStyle(
+                fontSize: 11,
+                color: Color(0xfff0aaa3),
+              ),
+            ),
+          ],
         ],
       ),
     );
