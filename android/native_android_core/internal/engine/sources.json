@@ -1,0 +1,63 @@
+{
+  "config_version": 1,
+  "provenance": "MultiSourcePlayer fork: no bundled sources; catalog is a placeholder (example.com). Parsers kept as URL-resolution machinery.",
+  "catalog": {
+    "id": "placeholder",
+    "name": "未配置来源",
+    "status": "未配置",
+    "suggest_url": "https://example.com/index.php/ajax/suggest",
+    "api_url": "https://example.com/api.php/provide/vod/",
+    "player_url": "https://example.com/m3u8/?url={url}"
+  },
+  "parsers": [
+    {
+      "id": "qilin",
+      "name": "麒麟解析",
+      "template": "https://free.maccms.xyz/?url={url}",
+      "enabled": true,
+      "status": "未实播验证"
+    },
+    {
+      "id": "txnq",
+      "name": "TXNQ解析",
+      "template": "https://bfq.txnp.cn/player?url={url}",
+      "enabled": true,
+      "status": "未实播验证"
+    },
+    {
+      "id": "qige",
+      "name": "七哥解析",
+      "template": "https://jx.202617.xyz/tv.php?url={url}",
+      "enabled": true,
+      "status": "未实播验证"
+    },
+    {
+      "id": "fongmi",
+      "name": "fongmi解析",
+      "template": "https://json.fongmi.cc/web?url={url}",
+      "enabled": true,
+      "status": "未实播验证"
+    },
+    {
+      "id": "bingdou",
+      "name": "冰豆解析",
+      "template": "https://bd.jx.cn/?url={url}",
+      "enabled": true,
+      "status": "仅入口页面证据"
+    },
+    {
+      "id": "hls",
+      "name": "HLS解析",
+      "template": "https://jx.hls.one/?url={url}",
+      "enabled": false,
+      "status": "疑似入口异常，默认关闭"
+    },
+    {
+      "id": "playerjy",
+      "name": "Player-JY",
+      "template": "https://jx.playerjy.com/?url={url}",
+      "enabled": true,
+      "status": "未实播验证"
+    }
+  ]
+}
