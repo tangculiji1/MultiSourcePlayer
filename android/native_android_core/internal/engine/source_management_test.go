@@ -369,22 +369,11 @@ func TestBundledSourcesMergePreservesExistingRegistry(t *testing.T) {
 	f := &managementFetcher{}
 	s := newManagementService(t, f)
 	p := customManagementSource(t, s, "retained.example")
-	if _, e := s.Settings(Obj{"enabled_providers": Obj{p.ID: false, "wsyzy": false}}); e != nil {
+	if _, e := s.Settings(Obj{"enabled_providers": Obj{p.ID: false}}); e != nil {
 		t.Fatal(e)
 	}
 	r := s.manager.snapshot()
 	r.SeedRevision = "older"
-	for i := range r.Providers {
-		if r.Providers[i].ID == "kazumi_girigirilove" {
-			r.Providers[i].Rule.Version = "2.4"
-			r.Providers[i].Rule.API = "8"
-			r.Providers[i].Rule.SearchAPI.SourceTemplate = ""
-			r.Providers[i].Enabled = false
-		}
-		if r.Providers[i].ID == "kazumi_7sefun" {
-			r.Providers[i].Rule.Version = "99.0"
-		}
-	}
 	if r.Health == nil {
 		r.Health = map[string]SourceHealth{}
 	}
@@ -401,19 +390,16 @@ func TestBundledSourcesMergePreservesExistingRegistry(t *testing.T) {
 	if got.SeedRevision == "older" || got.Health[p.ID] != before {
 		t.Fatal("bundle migration replaced user health")
 	}
-	for _, id := range []string{p.ID, "wsyzy"} {
-		p, ok := s2.manager.provider(id)
-		if !ok || p.Enabled {
-			t.Fatal("bundle migration reset switches")
-		}
+	// MultiSourcePlayer fork ships an empty bundled registry
+	// (providers.json lists no providers and reviewed_sources.json is
+	// empty), so the merge must add nothing and only stamp the seed
+	// revision; the existing registry has to survive untouched.
+	if len(got.Providers) != len(r.Providers) {
+		t.Fatal("bundle migration changed the existing registry")
 	}
-	giri, _ := s2.manager.provider("kazumi_girigirilove")
-	if giri.Rule.Version != "2.5" || giri.Rule.API != "9" || giri.Enabled {
-		t.Fatal("bundled rule upgrade failed or changed disabled switch")
-	}
-	future, _ := s2.manager.provider("kazumi_7sefun")
-	if future.Rule.Version != "99.0" {
-		t.Fatal("bundled migration downgraded a newer saved rule")
+	kept, ok := s2.manager.provider(p.ID)
+	if !ok || kept.Enabled {
+		t.Fatal("bundle migration reset switches")
 	}
 	data, e := os.ReadFile(filepath.Join(s.dir, "source_registry.json"))
 	if e != nil {
@@ -424,15 +410,14 @@ func TestBundledSourcesMergePreservesExistingRegistry(t *testing.T) {
 		t.Fatal("bundle migration was not persisted")
 	}
 }
-func TestKazumiAPI9UpstreamUpdatePreservesCustomAndHealth(t *testing.T) {
+func TestUpstreamUpdatePreservesCustomAndHealth(t *testing.T) {
 	f := &managementFetcher{}
 	s := newManagementService(t, f)
 	p := customManagementSource(t, s, "upstream-retained.example")
-	r := s.manager.snapshot()
-	giri, _ := s.manager.provider("kazumi_girigirilove")
-	if _, e := s.Settings(Obj{"enabled_providers": Obj{giri.ID: false, p.ID: false}}); e != nil {
+	if _, e := s.Settings(Obj{"enabled_providers": Obj{p.ID: false}}); e != nil {
 		t.Fatal(e)
 	}
+	r := s.manager.snapshot()
 	r.Health = map[string]SourceHealth{p.ID: {Status: "available", CheckedAt: now(), Fingerprint: sourceHealthFingerprint(p, r)}}
 	before := r.Health[p.ID]
 	if e := s.manager.save(r); e != nil {
@@ -448,12 +433,16 @@ func TestKazumiAPI9UpstreamUpdatePreservesCustomAndHealth(t *testing.T) {
 		}
 		return Obj{"sha": r.Upstreams["kazumi"].Commit}, nil
 	}
+	// The fork ships no bundled kazumi providers, so the upstream rule
+	// sync is exercised with a single synthetic rule instead of the
+	// removed bundled giri rule.
+	rule := KazumiRule{API: "4", Name: "Fixture", Version: "1", BaseURL: "https://anime.example/", SearchURL: "https://anime.example/search?wd=@keyword", SearchList: "//div[@class='entry']", SearchName: "//a", SearchResult: "//a", ChapterRoads: "//div", ChapterResult: "//a"}
 	f.fetchFn = func(ctx context.Context, u string, limit int) ([]byte, Obj, error) {
 		if strings.HasSuffix(u, "index.json") {
-			b, _ := json.Marshal([]Obj{{"name": giri.Name, "version": giri.Rule.Version}})
+			b, _ := json.Marshal([]Obj{{"name": rule.Name, "version": rule.Version}})
 			return b, Obj{}, nil
 		}
-		b, _ := json.Marshal(giri.Rule)
+		b, _ := json.Marshal(rule)
 		return b, Obj{}, nil
 	}
 	if _, e := s.manager.update(context.Background()); e != nil {
@@ -463,14 +452,11 @@ func TestKazumiAPI9UpstreamUpdatePreservesCustomAndHealth(t *testing.T) {
 	if got.Upstreams["kazumi_rules"].Commit != sha || got.Health[p.ID] != before {
 		t.Fatal("actual rule replacement failed or destroyed health")
 	}
-	for _, id := range []string{giri.ID, p.ID} {
-		p, ok := s.manager.provider(id)
-		if !ok || p.Enabled {
-			t.Fatal("actual update lost custom/disable choices")
-		}
+	kept, ok := s.manager.provider(p.ID)
+	if !ok || kept.Enabled {
+		t.Fatal("actual update lost custom/disable choices")
 	}
-	current, _ := s.manager.provider(giri.ID)
-	if current.Rule.SearchAPI.SourceTemplate == "" {
-		t.Fatal("API9 sourceTemplate lost in update")
+	if _, ok := s.manager.provider("kazumi_fixture"); !ok {
+		t.Fatal("upstream rule sync did not apply the new rule")
 	}
 }
