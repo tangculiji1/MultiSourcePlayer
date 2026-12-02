@@ -76,20 +76,33 @@ enum PluginLimits {
 /// — each one bounded does not bound the chain. Views race the whole
 /// chain through here so a slow source fails visibly with a retry
 /// instead of loading forever.
+///
+/// This MUST be a real race (task group, first result wins): the old
+/// implementation awaited `work.value` and only cancelled the work,
+/// but cancelling a task stuck in a synchronous wait (e.g. a JS-queue
+/// dispatch that never returns) never wakes the awaiter, so the
+/// caller still hung forever — the short-drama tab sat on its
+/// skeleton/black page with no error and no retry. The group returns
+/// as soon as the timer fires, whatever the work is doing.
 @MainActor
 func withTimeout<T>(seconds: TimeInterval, operation: @escaping () async throws -> T) async throws -> T {
     let work = Task { try await operation() }
-    let timer = Task {
-        try await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
-        work.cancel()
-    }
     do {
-        let value = try await work.value
-        timer.cancel()
-        return value
-    } catch is CancellationError {
-        timer.cancel()
-        throw PluginError.callTimedOut("操作超过 \(Int(seconds)) 秒未完成")
+        return try await withThrowingTaskGroup(of: T.self) { group in
+            group.addTask { try await work.value }
+            group.addTask {
+                try await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+                throw PluginError.callTimedOut("操作超过 \(Int(seconds)) 秒未完成")
+            }
+            guard let first = try await group.next() else {
+                throw PluginError.callTimedOut("操作超过 \(Int(seconds)) 秒未完成")
+            }
+            group.cancelAll()
+            return first
+        }
+    } catch {
+        work.cancel()
+        throw error
     }
 }
 

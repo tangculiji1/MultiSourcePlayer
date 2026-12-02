@@ -408,7 +408,19 @@ struct VideoDetailView: View {
     @EnvironmentObject private var downloadManager: DownloadManager
     @EnvironmentObject private var tvBoxManager: TVBoxManager
     @State private var episodes: [Episode] = []
-    @State private var playing: Episode?
+    /// The episode the player sheet is showing, and the address it is
+    /// playing. Presentation is driven by `isPlayerPresented` alone,
+    /// NOT by the episode value: `.sheet(item:)` dismisses and
+    /// re-presents every time the bound item changes, so switching
+    /// episodes (or an auto-advance) used to visibly close and reopen
+    /// the player in a loop. With a boolean presentation the sheet
+    /// stays open and only the address swaps.
+    @State private var playingEpisode: Episode?
+    @State private var playingURL: URL?
+    @State private var isPlayerPresented = false
+    /// Resolution failure for the episode the player is waiting on
+    /// (shown in the sheet instead of a blank page).
+    @State private var playerResolveError: String?
     @State private var playingOfflineURL: URL?
     /// Headers resolved per episode id (Referer/UA from a spider
     /// `play` answer), so the play button, the first-episode
@@ -467,48 +479,8 @@ struct VideoDetailView: View {
         .navigationTitle(item.title)
         .navigationBarTitleDisplayMode(.inline)
         .task { await loadEpisodes() }
-        .sheet(item: $playing) { episode in
-            let url = playingOfflineURL ?? episode.playURL
-            if let url {
-                NavigationStack {
-                    VideoPlayerView(
-                        url: url,
-                        title: episode.title,
-                        headers: playHeadersByEpisode[episode.id] ?? [:],
-                        startAt: mediaStore.progress(for: item.id)?.episodeId == episode.id
-                            ? (mediaStore.progress(for: item.id)?.position ?? 0) : 0,
-                        onProgress: { position in
-                            mediaStore.saveProgress(PlaybackProgress(
-                                mediaId: item.id,
-                                episodeId: episode.id,
-                                position: position,
-                                updatedAt: Date(),
-                                duration: episode.duration
-                            ))
-                        },
-                        episodes: episodes,
-                        onSelectEpisode: { next in
-                            playingOfflineURL = nil
-                            playing = next
-                        },
-                        switchSourceItem: item,
-                        onSwitchSource: { plugin, newEpisode in
-                            Task { await switchTo(plugin: plugin, episode: newEpisode) }
-                        },
-                        onPickSource: { picked in
-                            // Leave the player first, then push the new
-                            // source's detail page (give the sheet time to
-                            // dismiss so the push lands).
-                            playing = nil
-                            playingOfflineURL = nil
-                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
-                                pickedSource = picked
-                            }
-                        }
-                    )
-                }
-                .onDisappear { playingOfflineURL = nil }
-            }
+        .sheet(isPresented: $isPlayerPresented) {
+            playerSheet
         }
         .sheet(isPresented: $showingSourcePicker) {
             SourceSwitchSheet(item: item) { picked in
@@ -520,6 +492,95 @@ struct VideoDetailView: View {
         }
         .navigationDestination(item: $pickedSource) { picked in
             VideoDetailView(item: picked)
+        }
+    }
+
+    /// The player sheet. Presentation is boolean-driven
+    /// (`isPlayerPresented`); the content only depends on which
+    /// episode/address is current, so switching episodes swaps the
+    /// player's address in place instead of closing and reopening
+    /// the sheet. While an episode's address is still resolving, the
+    /// sheet shows a spinner (or the resolution error with a retry)
+    /// instead of a blank page.
+    @ViewBuilder
+    private var playerSheet: some View {
+        if let episode = playingEpisode, let url = playingOfflineURL ?? playingURL {
+            NavigationStack {
+                VideoPlayerView(
+                    url: url,
+                    title: episode.title,
+                    headers: playHeadersByEpisode[episode.id] ?? [:],
+                    startAt: mediaStore.progress(for: item.id)?.episodeId == episode.id
+                        ? (mediaStore.progress(for: item.id)?.position ?? 0) : 0,
+                    onProgress: { position in
+                        mediaStore.saveProgress(PlaybackProgress(
+                            mediaId: item.id,
+                            episodeId: episode.id,
+                            position: position,
+                            updatedAt: Date(),
+                            duration: episode.duration
+                        ))
+                    },
+                    episodes: episodes,
+                    currentEpisodeId: episode.id,
+                    onSelectEpisode: { next in
+                        selectEpisodeInPlayer(next)
+                    },
+                    switchSourceItem: item,
+                    onSwitchSource: { plugin, newEpisode in
+                        Task { await switchTo(plugin: plugin, episode: newEpisode) }
+                    },
+                    onPickSource: { picked in
+                        // Leave the player first, then push the new
+                        // source's detail page (give the sheet time to
+                        // dismiss so the push lands).
+                        isPlayerPresented = false
+                        playingOfflineURL = nil
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
+                            pickedSource = picked
+                        }
+                    }
+                )
+            }
+            .onDisappear { playingOfflineURL = nil }
+        } else if let episode = playingEpisode {
+            NavigationStack {
+                VStack(spacing: 14) {
+                    if let playerResolveError {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .font(.system(size: 26))
+                            .foregroundStyle(.yellow)
+                        Text("取不到播放地址")
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(.white)
+                        Text(playerResolveError)
+                            .font(.system(size: 13))
+                            .foregroundStyle(.white.opacity(0.75))
+                            .multilineTextAlignment(.center)
+                        Button("重试") { selectEpisodeInPlayer(episode) }
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(Palette.onAccent)
+                            .padding(.horizontal, 18)
+                            .padding(.vertical, 10)
+                            .background(Palette.accent, in: Capsule())
+                        Button("关闭") { isPlayerPresented = false }
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(.white.opacity(0.8))
+                    } else {
+                        ProgressView().tint(.white)
+                        Text("正在取播放地址…")
+                            .font(.subheadline)
+                            .foregroundStyle(.white.opacity(0.8))
+                        Button("取消") { isPlayerPresented = false }
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(.white.opacity(0.8))
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Color.black.ignoresSafeArea())
+                .navigationTitle(episode.title)
+                .navigationBarTitleDisplayMode(.inline)
+            }
         }
     }
 
@@ -746,7 +807,10 @@ struct VideoDetailView: View {
         if downloadManager.isDownloaded(episodeId: episode.id) {
             Button {
                 playingOfflineURL = downloadManager.localURL(forEpisodeId: episode.id)
-                playing = episode
+                playingEpisode = episode
+                playingURL = nil
+                playerResolveError = nil
+                isPlayerPresented = true
                 mediaStore.recordView(item)
             } label: {
                 Image(systemName: "arrow.down.circle.fill")
@@ -819,65 +883,104 @@ struct VideoDetailView: View {
             return
         }
         guard resolvingEpisodeId == nil else { return }
+        resolvingEpisodeId = episode.id
+        Task {
+            defer { resolvingEpisodeId = nil }
+            do {
+                let (url, headers) = try await resolvePlayURL(for: episode)
+                var resolved = episode
+                resolved.playURL = url
+                playHeadersByEpisode[episode.id] = headers
+                if let slot = episodes.firstIndex(where: { $0.id == episode.id }) {
+                    episodes[slot].playURL = url
+                }
+                present(resolved)
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+        }
+    }
+
+    /// Resolve one episode to a playable URL plus the request headers
+    /// its stream needs, or throw with a user-facing message. Shared
+    /// by the play button and in-player episode switching so both
+    /// paths behave the same.
+    private func resolvePlayURL(for episode: Episode) async throws -> (URL, [String: String]) {
+        if let url = episode.playURL {
+            return (url, playHeadersByEpisode[episode.id] ?? [:])
+        }
         // TVBox JS sources resolve through the spider runtime, not a
         // plugin: the episode's play address lives in the client's
         // cache from `detail`.
         if item.pluginId.hasPrefix("tvbox:") {
             let configId = String(item.pluginId.dropFirst("tvbox:".count))
             guard let config = tvBoxManager.configs.first(where: { $0.id == configId }),
-                  config.kind == .js else { return }
-            resolvingEpisodeId = episode.id
-            Task {
-                defer { resolvingEpisodeId = nil }
-                // Spider `play` chains several requests and may run up
-                // to 60 s; the cell already spins, but without a cap
-                // here a stalled resolve never fails visibly.
-                let resolution: TVBoxSpiderClient.PlayResolution
-                do {
-                    resolution = try await withTimeout(seconds: 45) {
-                        await TVBoxSpiderClient.shared.resolvePlay(config: config, episode: episode)
-                    }
-                } catch {
-                    errorMessage = "取播放地址超时（45 秒），请重试或换个源试试。"
-                    return
-                }
-                switch resolution {
-                case .direct(let url, let headers):
-                    var resolved = episode
-                    resolved.playURL = url
-                    playHeadersByEpisode[episode.id] = headers
-                    if let slot = episodes.firstIndex(where: { $0.id == episode.id }) {
-                        episodes[slot].playURL = url
-                    }
-                    present(resolved)
-                case .unsupported(let reason):
-                    errorMessage = reason
-                case .unavailable:
-                    errorMessage = "取不到这一集的播放地址，请换个源试试。"
-                }
+                  config.kind == .js else {
+                throw PluginError.invalidResponse("这个源暂不支持播放。")
             }
+            let resolution: TVBoxSpiderClient.PlayResolution
+            do {
+                resolution = try await withTimeout(seconds: 45) {
+                    await TVBoxSpiderClient.shared.resolvePlay(config: config, episode: episode)
+                }
+            } catch {
+                throw PluginError.callTimedOut("取播放地址超时（45 秒），请重试或换个源试试。")
+            }
+            switch resolution {
+            case .direct(let url, let headers):
+                return (url, headers)
+            case .unsupported(let reason):
+                throw PluginError.invalidResponse(reason)
+            case .unavailable:
+                throw PluginError.invalidResponse("取不到这一集的播放地址，请换个源试试。")
+            }
+        }
+        guard let plugin = pluginManager.enabledPlugins.first(where: { $0.id == item.pluginId }) else {
+            throw PluginError.invalidResponse("提供该内容的插件未启用。")
+        }
+        guard let url = try? await withTimeout(seconds: 20, operation: {
+            try await pluginManager.playURL(episodeId: episode.id, on: plugin)
+        }) else {
+            throw PluginError.invalidResponse("取不到这一集的播放地址，请换个源试试。")
+        }
+        return (url, [:])
+    }
+
+    /// Switch the open player to another episode. The sheet stays open
+    /// (presentation is boolean-driven); only the address swaps. An
+    /// episode without an address resolves first — the sheet shows
+    /// "正在取播放地址…" meanwhile, and the resolution error with a
+    /// retry if it fails, instead of a blank player.
+    private func selectEpisodeInPlayer(_ next: Episode) {
+        playingOfflineURL = nil
+        playingEpisode = next
+        playerResolveError = nil
+        if let url = next.playURL {
+            playingURL = url
             return
         }
-        guard let plugin = pluginManager.enabledPlugins.first(where: { $0.id == item.pluginId }) else { return }
-        resolvingEpisodeId = episode.id
+        playingURL = nil
         Task {
-            defer { resolvingEpisodeId = nil }
-            guard let url = try? await pluginManager.playURL(episodeId: episode.id, on: plugin) else {
-                errorMessage = "取不到这一集的播放地址，请换个源试试。"
-                return
+            do {
+                let (url, headers) = try await resolvePlayURL(for: next)
+                playHeadersByEpisode[next.id] = headers
+                if let slot = episodes.firstIndex(where: { $0.id == next.id }) {
+                    episodes[slot].playURL = url
+                }
+                // Only adopt if the user is still on this episode.
+                if playingEpisode?.id == next.id { playingURL = url }
+            } catch {
+                if playingEpisode?.id == next.id { playerResolveError = error.localizedDescription }
             }
-            var resolved = episode
-            resolved.playURL = url
-            if let slot = episodes.firstIndex(where: { $0.id == episode.id }) {
-                episodes[slot].playURL = url
-            }
-            present(resolved)
         }
     }
 
     private func present(_ episode: Episode) {
         playingOfflineURL = nil
-        playing = episode
+        playingEpisode = episode
+        playingURL = episode.playURL
+        playerResolveError = nil
+        isPlayerPresented = true
         mediaStore.recordView(item)
     }
 
@@ -885,13 +988,23 @@ struct VideoDetailView: View {
     /// resolving its play URL first when the episode carries none.
     private func switchTo(plugin: InstalledPlugin, episode: Episode) async {
         if episode.playURL != nil {
-            await MainActor.run { playing = episode }
+            await MainActor.run {
+                playingEpisode = episode
+                playingURL = episode.playURL
+                playerResolveError = nil
+            }
             return
         }
-        guard let url = try? await pluginManager.playURL(episodeId: episode.id, on: plugin) else { return }
+        guard let url = try? await withTimeout(seconds: 20, operation: {
+            try await pluginManager.playURL(episodeId: episode.id, on: plugin)
+        }) else { return }
         var resolved = episode
         resolved.playURL = url
-        await MainActor.run { playing = resolved }
+        await MainActor.run {
+            playingEpisode = resolved
+            playingURL = url
+            playerResolveError = nil
+        }
     }
 
     private func loadEpisodes() async {
@@ -961,9 +1074,13 @@ struct VideoDetailView: View {
 
     /// Resolve the first episode's play URL in the background when the
     /// plugin only hands it out on `play` (i短剧 plugins do this).
+    /// Capped: a stuck resolve must not hold `loadEpisodes` (and its
+    /// loading indicator) forever.
     private func prefetchFirstPlayURL(plugin: InstalledPlugin) async {
         guard let first = episodes.first, first.playURL == nil else { return }
-        guard let url = try? await pluginManager.playURL(episodeId: first.id, on: plugin) else { return }
+        guard let url = try? await withTimeout(seconds: 20, operation: {
+            try await pluginManager.playURL(episodeId: first.id, on: plugin)
+        }) else { return }
         if let slot = episodes.firstIndex(where: { $0.id == first.id }) {
             episodes[slot].playURL = url
         }
@@ -976,7 +1093,9 @@ struct VideoDetailView: View {
     /// URL stays nil and the reason is shown when the user taps it.
     private func prefetchFirstJSPlayURL(config: TVBoxConfig) async {
         guard let first = episodes.first, first.playURL == nil else { return }
-        guard case .direct(let url, let headers) = await TVBoxSpiderClient.shared.resolvePlay(config: config, episode: first) else { return }
+        guard case .direct(let url, let headers) = try? await withTimeout(seconds: 45, operation: {
+            await TVBoxSpiderClient.shared.resolvePlay(config: config, episode: first)
+        }) else { return }
         playHeadersByEpisode[first.id] = headers
         if let slot = episodes.firstIndex(where: { $0.id == first.id }) {
             episodes[slot].playURL = url

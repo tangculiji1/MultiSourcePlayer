@@ -32,6 +32,13 @@ final class KSPlayerEngine: NSObject, ObservableObject {
     private(set) var bufferingProgress = 0
     private(set) var failure: String?
     private(set) var didReachEnd = false
+    /// True once the player has actually produced a frame
+    /// (`.bufferFinished`). An "ended" that arrives without any frame
+    /// means the address opened as an empty/zero-duration media — it
+    /// must NOT be treated as "played through", or the UI's
+    /// auto-advance walks the whole episode list one open/close at a
+    /// time and never shows an error. See `player(layer:state:)`.
+    private(set) var didProduceFrame = false
     private(set) var naturalSize = CGSize.zero
     /// True once KSPlayer's own FFmpeg player is the one decoding; it flips to
     /// false only if KSPlayer falls back to its AVFoundation implementation.
@@ -132,6 +139,7 @@ final class KSPlayerEngine: NSObject, ObservableObject {
         failure = nil
         isLoading = true
         didReachEnd = false
+        didProduceFrame = false
         bump()
         armWatchdog()
         layer.seek(time: 0, autoPlay: true) { _ in }
@@ -240,6 +248,7 @@ extension KSPlayerEngine: KSPlayerLayerDelegate {
         case .bufferFinished:
             isLoading = false
             isPlaying = true
+            didProduceFrame = true
             naturalSize = layer.player.naturalSize
             isFFmpegBacked = layer.player is KSMEPlayer
             // First frame arrived: the stall watchdog has done its job.
@@ -253,7 +262,16 @@ extension KSPlayerEngine: KSPlayerLayerDelegate {
             isPlaying = false
             if !didReachEnd {
                 didReachEnd = true
-                endHandler?()
+                if didProduceFrame {
+                    endHandler?()
+                } else if failure == nil {
+                    // Ended without ever showing a frame: the address
+                    // is empty or unplayable, not a video that played
+                    // through. Report it instead of letting the UI
+                    // auto-advance to the next episode (which ends the
+                    // same way, so the player walks the whole list).
+                    failure = "这个源打不开：地址没有出画面，请换个源试试。"
+                }
             }
         case .error:
             isLoading = false

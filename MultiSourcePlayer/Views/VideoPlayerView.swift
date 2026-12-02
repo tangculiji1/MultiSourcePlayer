@@ -105,6 +105,13 @@ struct VideoPlayerView: View {
     var onEnded: (() -> Void)? = nil
     var onStalled: (() -> Void)? = nil
     var episodes: [Episode] = []
+    /// Id of the episode currently playing. Episode lookup for
+    /// previous/next must match by id, not by URL: several episodes
+    /// can share one address (one file split into episodes), and
+    /// matching by URL then always finds the FIRST episode with that
+    /// address, so auto-advance jumps backwards or cycles instead of
+    /// moving on.
+    var currentEpisodeId: String? = nil
     var onSelectEpisode: ((Episode) -> Void)? = nil
     var switchSourceItem: MediaItem? = nil
     var onSwitchSource: ((InstalledPlugin, Episode) -> Void)? = nil
@@ -114,6 +121,11 @@ struct VideoPlayerView: View {
     @Environment(\.dismiss) private var dismissAction
 
     @State private var engine: KSPlayerEngine?
+    /// URL the live engine was built for. The parent can swap `url`
+    /// while this page stays open (in-player episode switch); the
+    /// engine must be rebuilt for the new address instead of keeping
+    /// the old one.
+    @State private var engineURL: URL?
     @State private var isPlaying = false
     @State private var currentTime: TimeInterval = 0
     @State private var duration: TimeInterval = 0
@@ -145,15 +157,25 @@ struct VideoPlayerView: View {
 
     private var nextEpisode: Episode? {
         let sorted = episodes.sorted { $0.index < $1.index }
-        guard let current = sorted.firstIndex(where: { $0.playURL == url }) else { return nil }
+        guard let current = currentIndexInEpisodes(sorted: sorted) else { return nil }
         let next = current + 1
         return sorted.indices.contains(next) ? sorted[next] : nil
     }
 
     private var previousEpisode: Episode? {
         let sorted = episodes.sorted { $0.index < $1.index }
-        guard let current = sorted.firstIndex(where: { $0.playURL == url }), current > 0 else { return nil }
+        guard let current = currentIndexInEpisodes(sorted: sorted), current > 0 else { return nil }
         return sorted[current - 1]
+    }
+
+    /// Index of the episode this page is playing, matched by id when
+    /// known (episodes can share one URL), falling back to URL match
+    /// for callers that do not pass an id (e.g. offline playback).
+    private func currentIndexInEpisodes(sorted: [Episode]) -> Int? {
+        if let id = currentEpisodeId {
+            return sorted.firstIndex(where: { $0.id == id })
+        }
+        return sorted.firstIndex(where: { $0.playURL == url })
     }
 
     var body: some View {
@@ -218,12 +240,25 @@ struct VideoPlayerView: View {
             setUpPlayer()
             scheduleHide()
         }
+        // The parent swaps `url` while this page stays open (in-player
+        // episode switch). Rebuild the engine for the new address;
+        // keeping the old engine would keep playing the old episode
+        // while the title already says the new one.
+        .onChange(of: url) { _, newURL in
+            if engineURL != newURL { rebuildEngine() }
+        }
         .onDisappear {
             engine?.pause()
             hideTask?.cancel()
             hudTask?.cancel()
             engineSink = nil
             engine?.shutdown()
+            // Drop the engine entirely: a re-presented page must build
+            // a fresh one. The old code kept the shut-down engine, so
+            // `setUpPlayer`'s `guard engine == nil` returned early and
+            // the reopened player showed a dead engine that never played.
+            engine = nil
+            engineURL = nil
             if isBoosting { isBoosting = false }
         }
         .sheet(isPresented: $showingTrackSheet) {
@@ -710,6 +745,7 @@ struct VideoPlayerView: View {
         guard engine == nil else { return }
         let engine = KSPlayerEngine(url: url, startAt: startAt, autoPlay: false, headers: headers)
         self.engine = engine
+        engineURL = url
         engine.setFills(fillsScreen || settings.preferences.aspectMode == .fill)
         engine.rate = Float(speed)
         // Capture plain values, not `self`: the engine owns this closure and
@@ -750,6 +786,24 @@ struct VideoPlayerView: View {
 
         isPlaying = true
         engine.play()
+    }
+
+    /// Tear down the live engine and build a fresh one for the current
+    /// `url` (in-player episode switch). The old engine is shut down
+    /// first so its end handler and watchdog cannot fire into the new
+    /// episode.
+    private func rebuildEngine() {
+        engine?.shutdown()
+        engine = nil
+        engineURL = nil
+        engineSink = nil
+        playbackError = nil
+        isLoadingNow = true
+        currentTime = 0
+        duration = 0
+        progressTick = 0
+        setUpPlayer()
+        scheduleHide()
     }
 
     private func togglePlayback() {

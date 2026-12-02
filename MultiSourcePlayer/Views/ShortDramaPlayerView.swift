@@ -150,23 +150,24 @@ struct ShortDramaBrowserView: View {
     /// Listing fans out to every plugin and each call is bounded, but
     /// the chain as a whole is not; cap it at 30 s so a slow plugin
     /// fails visibly with a retry instead of spinning forever.
+    /// `withTimeout` is a real race (first result wins), so the cap
+    /// holds even when a plugin call ignores cancellation — the old
+    /// hand-rolled timer only cancelled the work and then still
+    /// awaited it, so a stuck call left the tab on skeletons forever.
     private func load() async {
         listing.bind(to: pluginManager)
         isLoading = true
         loadError = nil
         defer { isLoading = false }
         guard !shortDramaPlugins.isEmpty else { return }
-        var timedOut = false
-        let work = Task { await listing.load(kind: .shortDrama) }
-        let timer = Task {
-            try? await Task.sleep(nanoseconds: 30_000_000_000)
-            timedOut = true
-            work.cancel()
-        }
-        await work.value
-        timer.cancel()
-        if timedOut, listing.items.isEmpty {
-            loadError = "加载超时（30 秒），可能是某个插件的源太慢，点右上角刷新重试。"
+        do {
+            try await withTimeout(seconds: 30) {
+                await listing.load(kind: .shortDrama)
+            }
+        } catch {
+            if listing.items.isEmpty {
+                loadError = "加载超时（30 秒），可能是某个插件的源太慢，点右上角刷新重试。"
+            }
             return
         }
         if listing.items.isEmpty {
@@ -381,7 +382,11 @@ struct ShortDramaFeedView: View {
     /// Resolve streams for the visible page and the next few, so swiping
     /// up never lands on a page that is still without a URL. Failures
     /// are recorded (not swallowed): the page shows a retry for them
-    /// instead of sitting on black.
+    /// instead of sitting on black. Every resolution is capped at 20 s
+    /// through the real-race `withTimeout`, so the task always finishes
+    /// and the episode always leaves `resolvingEpisodeIds` — a stuck
+    /// resolution used to leave the page on a black spinner forever
+    /// with a retry button that could never fire.
     @MainActor
     private func resolveStreams(around index: Int) {
         guard !episodes.isEmpty, episodes.indices.contains(index) else { return }
@@ -394,7 +399,9 @@ struct ShortDramaFeedView: View {
             Task { @MainActor in
                 defer { resolvingEpisodeIds.remove(episodeId) }
                 guard !episodes.contains(where: { $0.id == episodeId && $0.playURL != nil }) else { return }
-                guard let url = try? await pluginManager.playURL(episodeId: episodeId, on: plugin) else {
+                guard let url = try? await withTimeout(seconds: 20, operation: {
+                    try await pluginManager.playURL(episodeId: episodeId, on: plugin)
+                }) else {
                     failedPlayURLs.insert(episodeId)
                     return
                 }
@@ -407,8 +414,14 @@ struct ShortDramaFeedView: View {
     }
 
     /// Retry one episode's play-URL resolution from the page's retry button.
+    /// The stored URL is cleared first: a retry must re-resolve instead
+    /// of skipping the episode because it already carries an address
+    /// (e.g. one the player cannot open).
     private func retryPlayURL(for episodeId: String) {
         failedPlayURLs.remove(episodeId)
+        if let slot = episodes.firstIndex(where: { $0.id == episodeId }) {
+            episodes[slot].playURL = nil
+        }
         resolveStreams(around: currentIndex)
     }
 }
@@ -435,6 +448,11 @@ struct ShortDramaPage: View {
     @State private var engine: KSPlayerEngine?
     @State private var showUI = true
     @State private var isLongPressing = false
+    /// True when the episode carries an address the player cannot
+    /// open at all (not http/https/file). Without this the page is a
+    /// bare black rectangle with no text and no retry — the address
+    /// resolves "fine" but no engine is ever attached.
+    @State private var unplayableURL = false
     @StateObject private var gestureState = PlayerGestureState()
     @ObservedObject private var settings = PlaybackSettingsStore.shared
 
@@ -472,6 +490,33 @@ struct ShortDramaPage: View {
                             .background(.white, in: Capsule())
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if unplayableURL {
+                    VStack(spacing: 10) {
+                        Text("这个地址播不了")
+                            .font(.headline)
+                            .foregroundStyle(.white)
+                        Text("插件给的地址格式当前播放器打不开。")
+                            .font(.subheadline)
+                            .foregroundStyle(.white.opacity(0.8))
+                            .multilineTextAlignment(.center)
+                        Button("重试") { unplayableURL = false; onRetryPlay() }
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(.black)
+                            .padding(.horizontal, 18)
+                            .padding(.vertical, 10)
+                            .background(.white, in: Capsule())
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+            }
+
+            // A playback failure (decode error, watchdog timeout, or an
+            // address that ends without a frame) used to leave the page
+            // on black with no message. The engine records it; show it
+            // with a retry instead.
+            if let engine {
+                FeedEngineErrorOverlay(engine: engine) {
+                    engine.retryAfterFailure()
                 }
             }
 
@@ -527,14 +572,7 @@ struct ShortDramaPage: View {
         )
         .onTapGesture { showUI.toggle() }
         .onAppear {
-            guard engine == nil else { return }
-            if let prebuilt = prebuiltEngine {
-                onPrebuiltEngineTaken()
-                adoptEngine(prebuilt)
-                if isActive { prebuilt.play() }
-            } else if let url = episode.playURL {
-                attachEngine(url)
-            }
+            attachIfPossible()
         }
         // End of an episode: advance when auto-play-next is on, otherwise
         // replay while the page stays visible.
@@ -545,15 +583,8 @@ struct ShortDramaPage: View {
         }
         // Plugins that resolve streams on `play` (i短剧) fill the URL in after
         // the page is on screen; attach the engine then.
-        .onChange(of: episode.playURL) { _, newValue in
-            guard engine == nil else { return }
-            if let prebuilt = prebuiltEngine {
-                onPrebuiltEngineTaken()
-                adoptEngine(prebuilt)
-                if isActive { prebuilt.play() }
-            } else if let url = newValue {
-                attachEngine(url)
-            }
+        .onChange(of: episode.playURL) { _, _ in
+            attachIfPossible()
         }
         .onChange(of: isActive) { _, active in
             if active { engine?.play() } else { engine?.pause() }
@@ -563,6 +594,28 @@ struct ShortDramaPage: View {
     private func attachEngine(_ url: URL) {
         guard isPlayableStreamURL(url) else { return }
         adoptEngine(KSPlayerEngine(url: url, autoPlay: isActive))
+    }
+
+    /// Attach an engine for the episode's address if one is available:
+    /// take a prebuilt standby engine, build one for a playable URL,
+    /// or flag an unopenable address instead of leaving the page on
+    /// bare black. Called from `onAppear` and whenever the resolved
+    /// URL arrives or changes.
+    private func attachIfPossible() {
+        guard engine == nil else { return }
+        if let prebuilt = prebuiltEngine {
+            onPrebuiltEngineTaken()
+            adoptEngine(prebuilt)
+            if isActive { prebuilt.play() }
+            return
+        }
+        guard let url = episode.playURL else { return }
+        if isPlayableStreamURL(url) {
+            unplayableURL = false
+            attachEngine(url)
+        } else {
+            unplayableURL = true
+        }
     }
 
     /// Take ownership of an engine — either one just built here, or
@@ -593,6 +646,41 @@ struct ShortDramaPage: View {
             .frame(width: 44, height: 44)
             .background(.black.opacity(0.35))
             .clipShape(Circle())
+    }
+}
+
+// MARK: - Feed playback-failure overlay
+
+/// Shows the engine's recorded failure (decode error, stall-watchdog
+/// timeout, or an address that ends without a frame) on top of a feed
+/// page, with a retry. Observes the engine so the card appears as
+/// soon as the failure lands; without this the page stays black and
+/// the user has no way out except swiping away.
+private struct FeedEngineErrorOverlay: View {
+    @ObservedObject var engine: KSPlayerEngine
+    var onRetry: () -> Void
+
+    var body: some View {
+        if let failure = engine.failure {
+            VStack(spacing: 10) {
+                Text("播不了")
+                    .font(.headline)
+                    .foregroundStyle(.white)
+                Text(failure)
+                    .font(.subheadline)
+                    .foregroundStyle(.white.opacity(0.8))
+                    .multilineTextAlignment(.center)
+                    .lineLimit(4)
+                Button("重试") { onRetry() }
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(.black)
+                    .padding(.horizontal, 18)
+                    .padding(.vertical, 10)
+                    .background(.white, in: Capsule())
+            }
+            .padding(.horizontal, 32)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
     }
 }
 
