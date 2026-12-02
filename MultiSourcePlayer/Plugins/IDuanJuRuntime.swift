@@ -29,8 +29,12 @@ import CommonCrypto
 //    URLSession task, and the resolve/reject runs back on the JS queue
 //    through the `__hostResolve(id, ok, payload)` shim — never by carrying
 //    a JSValue between threads, and never by blocking the caller.
-//  - Swift waits for a call by polling the JS-side `__result` slot on the
-//    JS queue, re-evaluating `0` each round so the microtask queue drains.
+//  - Swift waits for a call by polling its own JS-side result slot on
+//    the JS queue, re-evaluating `0` each round so the microtask queue
+//    drains. The slot is unique per call: several calls may run at once
+//    (the short-drama feed resolves a few episodes in parallel), and a
+//    shared slot let one call steal another call's answer — the wrong
+//    stream URL, or a failure that belonged to a different episode.
 //    A blocked HTTP call can no longer stall the main thread, which is what
 //    made the app look like it had crashed.
 final class IDuanJuRuntime: PluginRuntime {
@@ -100,8 +104,13 @@ final class IDuanJuRuntime: PluginRuntime {
     func callJSON(_ function: String, arguments: [Any]) async throws -> Any {
         let argsJSON = try Self.jsonText(arguments)
         let name = try Self.jsString(function)
+        // One result slot per call: the feed resolves several episodes
+        // at once (see ShortDramaFeedView.resolveStreams), and a shared
+        // `__result` let one call steal another's answer — the wrong
+        // stream URL, or a failure that belonged to a different episode.
+        let slot = "__result_" + UUID().uuidString.replacingOccurrences(of: "-", with: "")
         let startScript = """
-            globalThis.__result = null;
+            globalThis.\(slot) = null;
             (function () {
                 const api = globalThis.__plugin;
                 (async () => {
@@ -110,9 +119,9 @@ final class IDuanJuRuntime: PluginRuntime {
                         const fn = api[\(name)];
                         if (typeof fn !== "function") throw new Error("plugin has no method: " + \(name));
                         const out = await fn.apply(api, \(argsJSON));
-                        globalThis.__result = { ok: true, json: JSON.stringify(out === undefined ? null : out) };
+                        globalThis.\(slot) = { ok: true, json: JSON.stringify(out === undefined ? null : out) };
                     } catch (error) {
-                        globalThis.__result = { ok: false, json: String(error && error.message ? error.message : error) };
+                        globalThis.\(slot) = { ok: false, json: String(error && error.message ? error.message : error) };
                     }
                 })();
             })();
@@ -127,7 +136,7 @@ final class IDuanJuRuntime: PluginRuntime {
                 throw PluginError.loadFailed("Plugin \(pluginId) could not start \(function): \(exception)")
             }
         }
-        return try await pollResult(function: function)
+        return try await pollResult(function: function, slot: slot)
     }
 
     func reset() {
@@ -139,7 +148,7 @@ final class IDuanJuRuntime: PluginRuntime {
 
     // MARK: - Result polling (never on the JS queue's caller thread)
 
-    private func pollResult(function: String) async throws -> Any {
+    private func pollResult(function: String, slot: String) async throws -> Any {
         let deadline = Date().addingTimeInterval(PluginLimits.callTimeout)
         while Date() < deadline {
             let snapshot: (ok: Bool, json: String)? = jsQueue.sync {
@@ -147,9 +156,12 @@ final class IDuanJuRuntime: PluginRuntime {
                 // Re-evaluating drains JavaScriptCore's microtask queue,
                 // which is what advances the awaited plugin work.
                 _ = ctx.evaluateScript("0")
-                guard let slot = ctx.objectForKeyedSubscript("__result"), slot.isObject else { return nil }
-                let ok = slot.forProperty("ok")?.toBool() ?? false
-                let json = slot.forProperty("json")?.toString() ?? "null"
+                guard let value = ctx.objectForKeyedSubscript(slot), value.isObject else { return nil }
+                let ok = value.forProperty("ok")?.toBool() ?? false
+                let json = value.forProperty("json")?.toString() ?? "null"
+                // Drop this call's slot once read, so a later call can
+                // never pick up a stale answer.
+                ctx.evaluateScript("delete globalThis.\(slot)")
                 return (ok, json)
             }
             if let snapshot {
@@ -162,6 +174,12 @@ final class IDuanJuRuntime: PluginRuntime {
                 throw PluginError.callFailed("插件 \(function) 返回错误：\(snapshot.json)")
             }
             try await Task.sleep(nanoseconds: 12_000_000)
+        }
+        // The call never answered; drop its slot so the late answer
+        // (if it ever lands) is never read by another call.
+        jsQueue.async { [weak self] in
+            guard let ctx = self?.context else { return }
+            ctx.evaluateScript("delete globalThis.\(slot)")
         }
         throw PluginError.callTimedOut("插件 \(function) 超过 \(PluginLimits.callTimeout)s 未返回")
     }

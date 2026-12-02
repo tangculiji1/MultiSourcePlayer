@@ -198,7 +198,7 @@ struct ShortDramaFeedView: View {
         if let old = preloadedEngine { old.shutdown() }
         preloadedEngine = nil
         preloadedEpisodeId = nil
-        guard let url = episode.playURL else { return }
+        guard let url = episode.playURL, isPlayableStreamURL(url) else { return }
         preloadedEngine = KSPlayerEngine(url: url, autoPlay: false)
         preloadedEpisodeId = episode.id
     }
@@ -346,6 +346,7 @@ struct ShortDramaPage: View {
     }
 
     private func attachEngine(_ url: URL) {
+        guard isPlayableStreamURL(url) else { return }
         adoptEngine(KSPlayerEngine(url: url, autoPlay: isActive))
     }
 
@@ -421,4 +422,13 @@ private extension Set where Element == String {
     mutating func toggle(_ element: String) {
         if contains(element) { remove(element) } else { insert(element) }
     }
+}
+// MARK: - Stream URL guard
+
+/// Only hand the native player URLs it can open. A plugin that returns
+/// a custom-scheme or relative "URL" would otherwise reach FFmpeg, which
+/// must never see a stream address it cannot parse.
+private func isPlayableStreamURL(_ url: URL) -> Bool {
+    guard let scheme = url.scheme?.lowercased() else { return false }
+    return scheme == "http" || scheme == "https" || scheme == "file"
 }
