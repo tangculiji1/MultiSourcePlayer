@@ -106,7 +106,7 @@ extension View {
         action: @escaping (Value) -> Void
     ) -> some View {
         if #available(iOS 17, macOS 14, tvOS 17, *) {
-            onGeometryChange(for: type, transform, action: action)
+            onGeometryChange(for: type, of: transform, action: action)
         } else {
             background {
                 GeometryReader { proxy in
