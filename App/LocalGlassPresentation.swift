@@ -192,7 +192,7 @@ private struct LocalGlassDialog<Content: View>: View {
                                     .buttonStyle(.plain).accessibilityLabel("关闭")
                                     .accessibilityIdentifier("local.dialog.close").padding(.trailing, 6)
                                 }
-                                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+                                .appOnGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
                                     guard height.isFinite, height > 0, abs(headerHeight - height) > 0.5 else { return }
                                     var transaction = Transaction(animation: nil); transaction.disablesAnimations = true
                                     withTransaction(transaction) { headerHeight = height }

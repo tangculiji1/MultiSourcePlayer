@@ -249,7 +249,7 @@ struct MobilePlayerView: View {
                     }
                 }
                 .foregroundStyle(.white).frame(maxWidth: min(380, max(0, playerSize.width - 32)))
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+                .appOnGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
                     if abs(noticeStackHeight - height) > 0.5 { noticeStackHeight = height }
                 }
                 .padding(.horizontal, 16)
@@ -540,7 +540,7 @@ struct MobilePlayerView: View {
                     .appBounce(value: skipped.total)
                 Text((skipped.forward ? "+" : "\u{2212}") + L10n.text("%lld s", Int(skipped.total)))
                     .font(.footnote.weight(.semibold).monospacedDigit())
-                    .contentTransition(.numericText(countsDown: !skipped.forward))
+                    .appNumericTextTransition(countsDown: !skipped.forward)
             }
             .foregroundStyle(.white)
             .frame(width: 96, height: 96)
@@ -738,7 +738,7 @@ struct MobilePlayerView: View {
                         bottomRow
                         localBottomControls
                     }
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+                    .appOnGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
                         if abs(bottomControlsHeight - height) > 0.5 { bottomControlsHeight = height }
                     }
                 }
@@ -805,7 +805,7 @@ struct MobilePlayerView: View {
             }
             }
         }.simultaneousGesture(TapGesture().onEnded { poke() })
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { topRowHeight = $0 }
+            .appOnGeometryChange(for: CGFloat.self) { $0.size.height } action: { topRowHeight = $0 }
     }
 
     /// The title area uses one presentation at a time, with technical information in its own popup.
@@ -1663,7 +1663,7 @@ private struct SeekBar<Accessory: View>: View {
             }
             .frame(height: 44)
             .contentShape(Rectangle())
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+            .appOnGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
             .overlay {
                 PlayerSeekGestures(changed: { changed($0, value: value, duration: duration) },
                                    ended: { released($0, value: value, duration: duration) },

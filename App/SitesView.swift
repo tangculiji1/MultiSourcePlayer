@@ -2418,7 +2418,7 @@ struct VideoDetailView: View {
             #else
             .safeAreaInset(edge: .bottom) { WithPerceptionTracking { loadingCard } }
             #endif
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { containerWidth = $0 }
+            .appOnGeometryChange(for: CGFloat.self) { $0.size.width } action: { containerWidth = $0 }
             #if os(macOS)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background { WithPerceptionTracking { DetailAurora(poster: video.poster, headers: video.posterHeaders) } }

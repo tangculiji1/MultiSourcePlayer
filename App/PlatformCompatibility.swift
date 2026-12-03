@@ -94,6 +94,36 @@ extension View {
         if #available(iOS 17, macOS 14, tvOS 17, *) { symbolEffect(.bounce, value: value) }
         else { modifier(LegacySymbolBounce(value: value)) }
     }
+
+    /// `onGeometryChange(for:action:)` needs iOS 17. On iOS 16 the size is read
+    /// through a background GeometryReader instead; the action fires with the
+    /// initial value on appear and whenever the measured value changes, like
+    /// the system modifier. The reader sits in the background so it never
+    /// changes layout.
+    @ViewBuilder func appOnGeometryChange<Value: Equatable>(
+        for type: Value.Type = Value.self,
+        _ transform: @escaping (GeometryProxy) -> Value,
+        action: @escaping (Value) -> Void
+    ) -> some View {
+        if #available(iOS 17, macOS 14, tvOS 17, *) {
+            onGeometryChange(for: type, transform, action: action)
+        } else {
+            background {
+                GeometryReader { proxy in
+                    Color.clear
+                        .onAppear { action(transform(proxy)) }
+                        .appOnChange(of: transform(proxy)) { _, value in action(value) }
+                }
+            }
+        }
+    }
+
+    /// `contentTransition(.numericText())` needs iOS 17. On iOS 16 the number
+    /// just fades, which reads the same at these sizes.
+    @ViewBuilder func appNumericTextTransition(countsDown: Bool = true) -> some View {
+        if #available(iOS 17, macOS 14, tvOS 17, *) { contentTransition(.numericText(countsDown: countsDown)) }
+        else { contentTransition(.opacity) }
+    }
 }
 
 private struct LegacySymbolBounce<Value: Equatable>: ViewModifier {

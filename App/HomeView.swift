@@ -90,7 +90,7 @@ struct HomeView: View {
                 }
             }
         }
-        .onGeometryChange(for: CGFloat.self, of: \.size.height) { viewportHeight = $0 }
+        .appOnGeometryChange(for: CGFloat.self) { $0.size.height } action: { viewportHeight = $0 }
         .screenBackdrop()
         .historyDetailsDestination()
         .task {
