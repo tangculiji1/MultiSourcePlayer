@@ -359,13 +359,20 @@ final class JavaScriptCorePluginRuntime: PluginRuntime {
                   let promiseConstructor = ctx.globalObject.forProperty("Promise") else { return nil }
             // Note: fetchCount is reset per call in callJSON.
             return promiseConstructor.construct(withArguments: [{ (resolve: JSValue, reject: JSValue) in
+                // JSValue is not Sendable, so a Task closure may not capture
+                // resolve/reject directly under Swift 6 (error: passing closure
+                // as a 'sending' parameter risks data races). Box them in the
+                // @unchecked Sendable wrapper above; the promise only ever
+                // travels into this single task, so the box is safe.
+                let resolveBox = UncheckedJSValue(value: resolve)
+                let rejectBox = UncheckedJSValue(value: reject)
                 Task {
                     do {
                         let data = try await bridge.fetch(url: url)
                         let text = String(decoding: data, as: UTF8.self)
-                        resolve.call(withArguments: [text])
+                        resolveBox.value.call(withArguments: [text])
                     } catch {
-                        reject.call(withArguments: [error.localizedDescription])
+                        rejectBox.value.call(withArguments: [error.localizedDescription])
                     }
                 }
             } as @convention(block) (JSValue, JSValue) -> Void])
