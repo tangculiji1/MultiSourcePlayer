@@ -195,13 +195,20 @@ final class PluginManager: ObservableObject {
     /// Call a plugin function and decode the JSON result.
     func call<T: Decodable & Sendable>(_ function: String, on plugin: InstalledPlugin, arguments: [Any] = []) async throws -> T {
         let runtime = try await runtime(for: plugin)
+        // `runtime` and `arguments` are MainActor-isolated, but the
+        // runtime's methods are nonisolated async: Swift 6 refuses to
+        // send them across (run #62: "sending ... risks causing data
+        // races"). They ride in a `Sendable` box and the call happens
+        // in the box's own nonisolated method, so nothing
+        // MainActor-isolated ever crosses the boundary.
+        let boxed = UncheckedPluginCall(runtime: runtime, arguments: arguments)
         do {
-            return try await runtime.call(function, arguments: arguments)
+            return try await boxed.call(function)
         } catch let error as PluginError {
             if case .callTimedOut = error {
                 // A timed-out runtime is untrustworthy: throw it away so
                 // the next call starts from a fresh context.
-                runtime.reset()
+                boxed.reset()
                 runtimes.removeValue(forKey: plugin.id)
             }
             throw error
@@ -325,11 +332,14 @@ final class PluginManager: ObservableObject {
     /// Raw-JSON call. Used by `fetchable` below and by debugging tools.
     func callJSON(_ function: String, on plugin: InstalledPlugin, arguments: [Any] = []) async throws -> Any {
         let runtime = try await runtime(for: plugin)
+        // Same Swift 6 crossing as `call` above: the runtime and
+        // arguments ride in a `Sendable` box (see `UncheckedPluginCall`).
+        let boxed = UncheckedPluginCall(runtime: runtime, arguments: arguments)
         do {
-            return try await runtime.callJSON(function, arguments: arguments).value
+            return try await boxed.callJSON(function).value
         } catch let error as PluginError {
             if case .callTimedOut = error {
-                runtime.reset()
+                boxed.reset()
                 runtimes.removeValue(forKey: plugin.id)
             }
             throw error

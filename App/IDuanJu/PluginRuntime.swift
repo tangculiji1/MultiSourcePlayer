@@ -91,6 +91,38 @@ struct SendableJSONValue: @unchecked Sendable {
     let value: Any
 }
 
+/// A `Sendable` box for one plugin call: its runtime plus its arguments.
+///
+/// `PluginManager` is `@MainActor`, but `PluginRuntime.call` /
+/// `callJSON` are nonisolated `async` methods, so Swift 6 refuses to
+/// send the manager's MainActor-isolated `any PluginRuntime` and
+/// `[Any]` arguments across (run #62: "sending 'arguments' risks
+/// causing data races", PluginManager.swift:199 and :329). The call
+/// itself happens in this box's own nonisolated methods, so the
+/// MainActor-isolated values never cross an isolation boundary: only
+/// the `Sendable` box does, and it is only ever used for the single
+/// awaited call the manager makes right after boxing it — exactly
+/// like `UncheckedJSValue` below.
+struct UncheckedPluginCall: @unchecked Sendable {
+    let runtime: any PluginRuntime
+    let arguments: [Any]
+
+    /// Call a plugin function and decode the JSON result.
+    func call<T: Decodable>(_ function: String) async throws -> T {
+        try await runtime.call(function, arguments: arguments)
+    }
+
+    /// Call a plugin function and return the raw JSON value.
+    func callJSON(_ function: String) async throws -> SendableJSONValue {
+        try await runtime.callJSON(function, arguments: arguments)
+    }
+
+    /// Drop all plugin state (see `PluginRuntime.reset`).
+    func reset() {
+        runtime.reset()
+    }
+}
+
 /// A `Sendable` box for a non-`@Sendable` async operation.
 ///
 /// `withTimeout` deliberately takes a plain (non-`@Sendable`) operation:
