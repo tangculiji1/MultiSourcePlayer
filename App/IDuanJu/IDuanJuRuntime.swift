@@ -39,7 +39,14 @@ import CommonCrypto
 //    stream URL, or a failure that belonged to a different episode.
 //    A blocked HTTP call can no longer stall the main thread, which is what
 //    made the app look like it had crashed.
-final class IDuanJuRuntime: PluginRuntime {
+/// `context` and `pluginId` are only ever touched on `jsQueue` (every
+/// access goes through `jsQueue.sync` / `jsQueue.async`), `storageDirectory`
+/// is a `let`, and the response cache is `NSLock`-guarded — so the runtime
+/// is safe to share across the `@Sendable` closures that hop onto the JS
+/// queue, even though `JSContext` itself is not `Sendable`. This is the
+/// same `@unchecked Sendable` approach the codebase already uses for
+/// `UncheckedJSValue` / `UncheckedPluginCall` in PluginRuntime.swift.
+final class IDuanJuRuntime: PluginRuntime, @unchecked Sendable {
     let engineName = "i短剧兼容运行时（JavaScriptCore）"
 
     /// The only queue that touches `context` and every JSValue.
