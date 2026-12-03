@@ -48,7 +48,7 @@ struct LocalMediaBadgeStore: Codable, Sendable {
         let rules = try PlayerBadgeRules(data: data)
         guard !rules.rules.isEmpty, rules.rules.count <= 2000,
               Set(rules.rules.map(\.row.id)).count == rules.rules.count else { throw BadgeError.emptyCatalog }
-        let id = SHA256.hash(data: Data(address.utf8)).map { String(format: "%02x", $0) }.joined()
+        let id = CryptoKit.SHA256.hash(data: Data(address.utf8)).map { String(format: "%02x", $0) }.joined()
         guard sources.count < 31 || sources.contains(where: { $0.id == id }) else { throw BadgeError.tooMany }
         let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
         let supplied = ((object?["name"] as? String) ?? (object?["title"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)

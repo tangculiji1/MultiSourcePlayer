@@ -156,7 +156,7 @@ import TVCore
         let live = bool(payload, "isLive") || flag == "直播" || vodID.range(of: "^bililive_\\d+$", options: .regularExpression) != nil
         let fallback = originalWorkURL(vodID, home: home)
         let key = (home?.id ?? "html") + "\n" + (vodID.isEmpty ? title + "\n" + original(rows[index], fallback: fallback) : vodID)
-        let id = "html-media-" + SHA256.hash(data: Data(key.utf8)).map { String(format: "%02x", $0) }.joined()
+        let id = "html-media-" + CryptoKit.SHA256.hash(data: Data(key.utf8)).map { String(format: "%02x", $0) }.joined()
         var episodes: [Episode] = [], plans: [String: PlaybackPlan] = [:]
         for (offset, row) in rows.enumerated() {
             let name = string(row, "name").isEmpty ? "第\(offset + 1)集" : string(row, "name")
@@ -250,7 +250,7 @@ import TVCore
         workIDs += aggregationWorkIDs(record.request.input)
         let exact = homes.sources.filter { source in
             workIDs.contains { workID in
-                "html-media-" + SHA256.hash(data: Data((source.id + "\n" + workID).utf8)).map { String(format: "%02x", $0) }.joined() == record.video.id
+                "html-media-" + CryptoKit.SHA256.hash(data: Data((source.id + "\n" + workID).utf8)).map { String(format: "%02x", $0) }.joined() == record.video.id
             }
         }
         if exact.count == 1 { return exact[0] }
