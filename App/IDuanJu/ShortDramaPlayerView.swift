@@ -87,7 +87,7 @@ struct ShortDramaBrowserView: View {
                 }
             }
             .task { await load() }
-            .navigationDestination(item: $selectedMedia) { media in
+            .appNavigationDestination(item: $selectedMedia) { media in
                 if let plugin = selectedPlugin {
                     ShortDramaFeedView(media: media, plugin: plugin)
                 }
@@ -268,7 +268,7 @@ struct ShortDramaFeedView: View {
             }
         .navigationTitle(media.title)
         .navigationBarTitleDisplayMode(.inline)
-        .onChange(of: currentIndex) { _, newValue in
+        .appOnChange(of: currentIndex) { _, newValue in
             resolveStreams(around: newValue)
             schedulePreload(after: newValue)
         }
@@ -529,7 +529,7 @@ struct ShortDramaPage: View {
                         actionIcon(systemName: isLiked ? "heart.fill" : "heart",
                                    tint: isLiked ? .red : .white)
                     }
-                    .sensoryFeedback(.selection, trigger: isLiked)
+                    .modifier(SelectionHapticsModifier(trigger: isLiked))
                     Button(action: onFollow) {
                         actionIcon(systemName: isFollowed ? "person.fill.checkmark" : "plus.circle",
                                    tint: .white)
@@ -585,10 +585,10 @@ struct ShortDramaPage: View {
         }
         // Plugins that resolve streams on `play` (i短剧) fill the URL in after
         // the page is on screen; attach the engine then.
-        .onChange(of: episode.playURL) { _, _ in
+        .appOnChange(of: episode.playURL) { _, _ in
             attachIfPossible()
         }
-        .onChange(of: isActive) { _, active in
+        .appOnChange(of: isActive) { _, active in
             if active { engine?.play() } else { engine?.pause() }
         }
     }
@@ -728,6 +728,23 @@ private extension Set where Element == String {
         if contains(element) { remove(element) } else { insert(element) }
     }
 }
+// MARK: - Like haptics (iOS 17+ only)
+//
+// `sensoryFeedback(_:trigger:)` needs iOS 17, but the app still runs on
+// iOS 16.2, so the feedback is applied through this modifier, which
+// does nothing on older systems.
+private struct SelectionHapticsModifier: ViewModifier {
+    var trigger: Bool
+
+    func body(content: Content) -> some View {
+        if #available(iOS 17.0, *) {
+            content.sensoryFeedback(.selection, trigger: trigger)
+        } else {
+            content
+        }
+    }
+}
+
 // MARK: - Stream URL guard
 
 /// Only hand the native player URLs it can open. A plugin that returns
