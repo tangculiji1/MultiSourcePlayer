@@ -540,8 +540,17 @@ public enum VideoInterlacingType: String {
 }
 
 public extension KSOptions {
-    static var firstPlayerType: MediaPlayerProtocol.Type = KSAVPlayer.self
-    static var secondPlayerType: MediaPlayerProtocol.Type? = KSMEPlayer.self
+    // Swift 6 (app target, SWIFT_VERSION 6.0) rejects writes to these
+    // plain mutable statics from KSPlayerEngine's @MainActor init:
+    // "reference to ... is not concurrency-safe because it involves
+    // shared mutable state" (run #61). They are set once on the main
+    // actor before any player is built and only read on the main thread
+    // while creating/falling back a KSPlayerLayer, so the legacy
+    // manually-synchronized posture stands; this just tells the
+    // checker. Do NOT mark them @MainActor: KSPlayerLayer reads them
+    // from non-isolated contexts (KSPlayer target is Swift 5 mode).
+    nonisolated(unsafe) static var firstPlayerType: MediaPlayerProtocol.Type = KSAVPlayer.self
+    nonisolated(unsafe) static var secondPlayerType: MediaPlayerProtocol.Type? = KSMEPlayer.self
     /// 最低缓存视频时间
     static var preferredForwardBufferDuration = 3.0
     /// 最大缓存视频时间
